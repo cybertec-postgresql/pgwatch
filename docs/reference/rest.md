@@ -6,6 +6,8 @@ title: REST API Reference
 
 pgwatch provides a RESTful API for managing monitoring sources, metrics, and presets. All endpoints require authentication unless explicitly noted.
 
+The API is also described in an [OpenAPI document](https://github.com/cybertec-postgresql/pgwatch/blob/master/api/openapi.yaml). A test keeps it equal to the handlers, so where this page and the document differ, the document is authoritative. JSON keys are the Go field names (`ConnStr`, `IsEnabled`, `SQLs`).
+
 ## Authentication
 
 Most endpoints require authentication via JWT token. Obtain a token using the login endpoint:
