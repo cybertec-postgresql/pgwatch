@@ -16,6 +16,7 @@ import (
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/webserver"
 )
 
@@ -243,5 +244,69 @@ func TestBasePathInvalid(t *testing.T) {
 	assert.NoError(t, err)
 	if ln != nil {
 		_ = ln.Close()
+	}
+}
+
+// TestLoginPostOnly makes sure only POST reaches the login handler, with and
+// without a base path; other methods fall through to the UI or an extension.
+func TestLoginPostOnly(t *testing.T) {
+	for _, basePath := range []string{"", "pgwatch"} {
+		t.Run("base="+basePath, func(t *testing.T) {
+			prefix := ""
+			if basePath != "" {
+				prefix = "/" + basePath
+			}
+			srv, err := webserver.Init(context.Background(),
+				webserver.CmdOpts{WebAddr: "localhost:0", WebBasePath: basePath, WebUser: "admin", WebPassword: "admin"},
+				nil, nil, nil, webserver.WithUI(ui.Provider(wildcardProvider{})),
+				webserver.WithRoutes(func(mux *http.ServeMux, bp string, _ func(http.HandlerFunc) http.Handler) {
+					mux.HandleFunc("GET "+bp+"login", func(w http.ResponseWriter, _ *http.Request) {
+						_, _ = w.Write([]byte("ext"))
+					})
+				}))
+			assert.NoError(t, err)
+
+			do := func(method, body string) *httptest.ResponseRecorder {
+				req, err := http.NewRequest(method, "http://localhost"+prefix+"/login", strings.NewReader(body))
+				assert.NoError(t, err)
+				rr := httptest.NewRecorder()
+				srv.Handler.ServeHTTP(rr, req)
+				return rr
+			}
+
+			rr := do(http.MethodPost, `{"user":"admin","password":"admin"}`)
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.NotEmpty(t, rr.Body.String())
+
+			rr = do(http.MethodPost, `{"user":"admin","password":"wrong"}`)
+			assert.Equal(t, http.StatusUnauthorized, rr.Code)
+
+			rr = do(http.MethodGet, "")
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, "ext", rr.Body.String(), "extension GET route is reachable")
+		})
+	}
+}
+
+func TestLoginGetServesUI(t *testing.T) {
+	for _, basePath := range []string{"", "pgwatch"} {
+		t.Run("base="+basePath, func(t *testing.T) {
+			prefix := ""
+			if basePath != "" {
+				prefix = "/" + basePath
+			}
+			srv, err := webserver.Init(context.Background(),
+				webserver.CmdOpts{WebAddr: "localhost:0", WebBasePath: basePath},
+				nil, nil, nil, webserver.WithUI(ui.Provider(wildcardProvider{})))
+			assert.NoError(t, err)
+
+			req, err := http.NewRequest(http.MethodGet, "http://localhost"+prefix+"/login", nil)
+			assert.NoError(t, err)
+			rr := httptest.NewRecorder()
+			srv.Handler.ServeHTTP(rr, req)
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, "text/html; charset=utf-8", rr.Header().Get("Content-Type"))
+			assert.Contains(t, rr.Body.String(), "foo=[bar]")
+		})
 	}
 }
