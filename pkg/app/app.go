@@ -32,6 +32,7 @@ type App struct {
 	routes      func(mux *http.ServeMux, basePath string, auth func(http.HandlerFunc) http.Handler)
 	wrapMetrics func(metrics.ReaderWriter) metrics.ReaderWriter
 	wrapSources func(sources.ReaderWriter) sources.ReaderWriter
+	auth        webserver.Authenticator
 	// needsUpgrade defaults to opts.NeedsSchemaUpgrade; it is a seam for tests.
 	needsUpgrade func() (bool, error)
 	exitCode     atomic.Int32
@@ -154,6 +155,9 @@ func (a *App) webserverOptions() (options []webserver.Option) {
 	}
 	if a.routes != nil {
 		options = append(options, webserver.WithRoutes(a.routes))
+	}
+	if a.auth != nil {
+		options = append(options, webserver.WithAuthenticator(a.auth))
 	}
 	return
 }
