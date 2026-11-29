@@ -29,6 +29,7 @@ type App struct {
 	web        *webserver.WebUIServer
 	uiProvider ui.Provider
 	routes     func(mux *http.ServeMux, basePath string, auth func(http.HandlerFunc) http.Handler)
+	auth       webserver.Authenticator
 	// needsUpgrade defaults to opts.NeedsSchemaUpgrade; it is a seam for tests.
 	needsUpgrade func() (bool, error)
 	exitCode     atomic.Int32
@@ -144,6 +145,9 @@ func (a *App) webserverOptions() (options []webserver.Option) {
 	}
 	if a.routes != nil {
 		options = append(options, webserver.WithRoutes(a.routes))
+	}
+	if a.auth != nil {
+		options = append(options, webserver.WithAuthenticator(a.auth))
 	}
 	return
 }

@@ -38,3 +38,11 @@ func WithCORSOrigin(origin string) Option {
 		s.corsOrigin = origin
 	}
 }
+
+// WithAuthenticator replaces the built-in login and token check. A nil
+// authenticator keeps the built-in one.
+func WithAuthenticator(a Authenticator) Option {
+	return func(s *WebUIServer) {
+		s.authenticator = a
+	}
+}

@@ -21,6 +21,7 @@ There are four extension points, and you can use any subset of them:
 |---|---|
 | [`ui.Provider`](#a-web-ui-of-your-own) | your own web UI instead of the bundled React one |
 | [`app.WithRoutes`](#extra-http-endpoints) | extra HTTP endpoints behind the same login |
+| [`app.WithAuthenticator`](#your-own-login) | your own login and token check instead of `--web-user` and `--web-password` |
 | [`cmdopts.Extension`](#your-own-flags-and-subcommands) | your own flag groups and subcommands |
 | [`pkg/app`](#running-the-collector) | the whole pgwatch startup sequence, exit codes included |
 
@@ -94,6 +95,19 @@ hi there
 For a browser UI served from a different origin during development, point CORS
 at it with `--web-cors-origin` (or `webserver.WithCORSOrigin`); it defaults to
 `http://localhost:4000`.
+
+## Your own login
+
+`app.WithAuthenticator` replaces the built-in login and token check with a
+`webserver.Authenticator`: `Login` serves the `login` route, `Wrap` guards a
+route. Every guarded route, the websocket `log` route included, goes through
+`Wrap`, and so does every extension route wrapped with the `auth` argument of
+`WithRoutes`. `liveness`, `readiness` and the static UI stay open.
+
+To keep the bundled UI working, `Login` takes a `POST` of
+`{"user","password"}` and answers with the token as the body, and `Wrap`
+accepts it in the `Token` header or the `Token` query parameter; a browser
+cannot set headers on a websocket. Without the option nothing changes.
 
 ## Your own flags and subcommands
 
