@@ -17,4 +17,6 @@ type CmdOpts struct {
 	WebUser       string `long:"web-user" mapstructure:"web-user" description:"Admin username" env:"PW_WEBUSER"`
 	WebPassword   string `long:"web-password" mapstructure:"web-password" description:"Admin password" env:"PW_WEBPASSWORD"`
 	WebCORSOrigin string `hidden:"true" long:"web-cors-origin" mapstructure:"web-cors-origin" description:"Origin allowed by the CORS middleware" default:"http://localhost:4000" env:"PW_WEBCORSORIGIN"`
+
+	WebWriteOnlyPasswords bool `long:"web-write-only-passwords" mapstructure:"web-write-only-passwords" description:"Never return stored passwords through the REST API" env:"PW_WEBWRITEONLYPASSWORDS"`
 }

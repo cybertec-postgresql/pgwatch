@@ -21,10 +21,17 @@ const mask = (connStr: string) => {
   }
 };
 
+const PLACEHOLDER = "xxxxx";
+
 export const MaskConnectionString = ({ source }: MaskedTextProps) => {
   const [unmask, setUnmask] = useState(false);
 
   const handleUnmask = () => setUnmask(!unmask);
+
+  // the server already hides the password (--web-write-only-passwords)
+  if (source.ConnStr.includes(PLACEHOLDER)) {
+    return <span>{source.ConnStr}</span>;
+  }
 
   return (
     <>

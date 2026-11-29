@@ -194,6 +194,12 @@ It reads the configuration from the specified sources and metrics, then begins c
     Admin password.  
     ENV: `$PW_WEBPASSWORD`
 
+- `--web-write-only-passwords`
+
+    Never return stored passwords through the REST API: reads show `xxxxx` in place of every password in a source's `ConnStr`.
+    See [REST API: write-only passwords](rest.md#write-only-passwords).  
+    ENV: `$PW_WEBWRITEONLYPASSWORDS`
+
 - `--web-cors-origin=`
 
     Origin allowed by the CORS middleware (default: `http://localhost:4000`).
