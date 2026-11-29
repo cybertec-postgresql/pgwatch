@@ -115,6 +115,19 @@ func (s Source) Equal(s2 Source) bool {
 		reflect.DeepEqual(s.CustomTags, s2.CustomTags)
 }
 
+// MetricIntervals returns the intervals the reaper collects for the source: those of the named
+// preset, nil when presets lacks it, or the source's own list when it names none.
+func (s Source) MetricIntervals(presets metrics.PresetDefs) (main, standby metrics.MetricIntervals) {
+	main, standby = s.Metrics, s.MetricsStandby
+	if s.PresetMetrics > "" {
+		main = presets[s.PresetMetrics].Metrics
+	}
+	if s.PresetMetricsStandby > "" {
+		standby = presets[s.PresetMetricsStandby].Metrics
+	}
+	return
+}
+
 func (s *Source) Clone() *Source {
 	c := new(Source)
 	*c = *s
