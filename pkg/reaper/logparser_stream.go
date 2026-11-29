@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/log"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/pashagolub/pglogwatch"
 	"github.com/pashagolub/pglogwatch/pgremote"
 )
@@ -54,6 +55,9 @@ func (lp *logParser) sendDue(flush bool) {
 	}
 	if lp.patterns != nil && (flush || lp.patterns.due()) {
 		lp.sendPatterns()
+	}
+	if lp.checkpoints != nil && (flush || lp.checkpoints.due()) {
+		lp.sendCheckpoints()
 	}
 }
 
@@ -114,6 +118,11 @@ func (lp *logParser) count(rec *pglogwatch.Record) {
 		template, id = lp.patterns.templateOf(rec, lp.parserFormat())
 	}
 
+	var checkpoint metrics.Measurement
+	if lp.checkpoints != nil {
+		checkpoint = checkpointOf(rec)
+	}
+
 	lp.countsMu.Lock()
 	defer lp.countsMu.Unlock()
 
@@ -125,6 +134,9 @@ func (lp *logParser) count(rec *pglogwatch.Record) {
 	lp.eventCountsTotal[severity]++
 	if lp.patterns != nil {
 		lp.patterns.addLocked(rec, id, template)
+	}
+	if checkpoint != nil {
+		lp.checkpoints.addLocked(checkpoint)
 	}
 }
 

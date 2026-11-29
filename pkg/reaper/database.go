@@ -179,7 +179,7 @@ func (sr *DbConnReaper) Reap(ctx context.Context) {
 				continue
 			}
 			switch {
-			case name == specialMetricServerLogEventCounts || name == specialMetricServerLogPatterns:
+			case isLogMetric(name):
 				if sr.logParserRunning.CompareAndSwap(false, true) {
 					go func() {
 						defer sr.logParserRunning.Store(false)
