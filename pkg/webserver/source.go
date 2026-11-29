@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 
 	jsoniter "github.com/json-iterator/go"
 
@@ -42,6 +44,9 @@ func (s *WebUIServer) handleSources(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, sources.ErrSourceExists) {
 				status = http.StatusConflict
 			}
+			if errors.Is(err, errPlaceholderInConnStr) {
+				status = http.StatusBadRequest
+			}
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -62,9 +67,44 @@ func (s *WebUIServer) GetSources() (res string, err error) {
 	if dbs, err = s.sourcesReaderWriter.GetSources(); err != nil {
 		return
 	}
+	if s.WebWriteOnlyPasswords {
+		dbs = slices.Clone(dbs)
+		for i := range dbs {
+			dbs[i].ConnStr = sources.RedactConnStr(dbs[i].ConnStr)
+		}
+	}
 	b, _ := jsoniter.ConfigFastest.Marshal(dbs)
 	res = string(b)
 	return
+}
+
+var errPlaceholderInConnStr = errors.New("ConnStr contains the password placeholder")
+
+// storedSource returns the ConnStr of the stored source called name.
+func (s *WebUIServer) storedSource(name string) (connStr string, found bool, err error) {
+	srcs, err := s.sourcesReaderWriter.GetSources()
+	if err != nil {
+		return "", false, err
+	}
+	for _, src := range srcs {
+		if src.Name == name {
+			return src.ConnStr, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// resolveConnStr swaps the password placeholder in connStr for the stored
+// password of the source called name, when write-only passwords are on.
+func (s *WebUIServer) resolveConnStr(name, connStr string) (string, error) {
+	if !s.WebWriteOnlyPasswords || !strings.Contains(connStr, sources.PasswordPlaceholder) {
+		return connStr, nil
+	}
+	stored, _, err := s.storedSource(name)
+	if err != nil {
+		return "", err
+	}
+	return sources.ResolveConnStr(connStr, stored)
 }
 
 // DeleteSource removes the source from the list of configured sources
@@ -88,6 +128,11 @@ func (s *WebUIServer) CreateSource(params []byte) error {
 	err := jsoniter.ConfigFastest.Unmarshal(params, &md)
 	if err != nil {
 		return err
+	}
+	if s.WebWriteOnlyPasswords {
+		if _, err = sources.ResolveConnStr(md.ConnStr, ""); errors.Is(err, sources.ErrNoStoredPassword) {
+			return errPlaceholderInConnStr
+		}
 	}
 	return s.sourcesReaderWriter.CreateSource(md)
 }
@@ -137,6 +182,9 @@ func (s *WebUIServer) getSourceByName(w http.ResponseWriter, name string) {
 
 	for _, src := range srcs {
 		if src.Name == name {
+			if s.WebWriteOnlyPasswords {
+				src.ConnStr = sources.RedactConnStr(src.ConnStr)
+			}
 			b, _ := jsoniter.ConfigFastest.Marshal(src)
 			w.Header().Set("Content-Type", "application/json")
 			_, err = w.Write(b)
@@ -165,6 +213,15 @@ func (s *WebUIServer) updateSourceByName(w http.ResponseWriter, r *http.Request,
 	// Name in body must match the URL parameter
 	if md.Name != name {
 		http.Error(w, "name in URL and body must match", http.StatusBadRequest)
+		return
+	}
+
+	if md.ConnStr, err = s.resolveConnStr(name, md.ConnStr); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, sources.ErrPasswordChanged) || errors.Is(err, sources.ErrNoStoredPassword) {
+			status = http.StatusBadRequest
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 
