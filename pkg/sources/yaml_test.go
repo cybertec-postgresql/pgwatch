@@ -467,6 +467,27 @@ func TestYAML_PrometheusREQ033Example(t *testing.T) {
 	a.Empty(scrapeAll.Metrics)
 }
 
+func TestYAMLGetSources_NormalizesKind(t *testing.T) {
+	tmpFile := filepath.Join(t.TempDir(), "kinds.yaml")
+	yamlContent := `
+- name: no-kind
+  conn_str: postgresql://foo@bar/baz
+- name: deprecated
+  kind: patroni-namespace-discovery
+  conn_str: etcd://localhost:2379
+`
+	assert.NoError(t, os.WriteFile(tmpFile, []byte(yamlContent), 0644))
+
+	yamlrw, err := sources.NewYAMLSourcesReaderWriter(ctx, tmpFile)
+	assert.NoError(t, err)
+	srcs, err := yamlrw.GetSources()
+	assert.NoError(t, err)
+	if assert.Len(t, srcs, 2) {
+		assert.Equal(t, sources.SourcePostgres, srcs[0].Kind)
+		assert.Equal(t, sources.SourcePatroniDiscovery, srcs[1].Kind)
+	}
+}
+
 func TestYAML_PrometheusSourceRoundTrip(t *testing.T) {
 	a := assert.New(t)
 	tmpFile := filepath.Join(t.TempDir(), "prometheus.sources.yaml")

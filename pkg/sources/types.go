@@ -66,17 +66,17 @@ type (
 
 func (srcs Sources) Validate() (Sources, error) {
 	names := map[string]any{}
-	for _, src := range srcs {
-		if _, ok := names[src.Name]; ok {
-			return nil, fmt.Errorf("duplicate source with name '%s' found", src.Name)
+	for i := range srcs {
+		if _, ok := names[srcs[i].Name]; ok {
+			return nil, fmt.Errorf("duplicate source with name '%s' found", srcs[i].Name)
 		}
-		names[src.Name] = nil
-		switch src.Kind {
+		names[srcs[i].Name] = nil
+		switch srcs[i].Kind {
 		case "":
-			src.Kind = SourcePostgres
+			srcs[i].Kind = SourcePostgres
 		case "patroni-continuous-discovery", "patroni-namespace-discovery":
 			// deprecated, use SourcePatroni
-			src.Kind = SourcePatroniDiscovery
+			srcs[i].Kind = SourcePatroniDiscovery
 		}
 	}
 	return srcs, nil

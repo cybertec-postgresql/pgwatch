@@ -52,6 +52,25 @@ func TestValidate_PrometheusKindAcceptsEmptyOptionalFields(t *testing.T) {
 	assert.Equal(t, sources.SourcePrometheus, validated[0].Kind)
 }
 
+func TestValidate_NormalizesKind(t *testing.T) {
+	srcs := sources.Sources{
+		{Name: "empty"},
+		{Name: "pg", Kind: sources.SourcePostgres},
+		{Name: "continuous", Kind: "patroni-continuous-discovery"},
+		{Name: "namespace", Kind: "patroni-namespace-discovery"},
+	}
+
+	validated, err := srcs.Validate()
+
+	assert.NoError(t, err)
+	assert.Equal(t, []sources.Kind{
+		sources.SourcePostgres,
+		sources.SourcePostgres,
+		sources.SourcePatroniDiscovery,
+		sources.SourcePatroniDiscovery,
+	}, []sources.Kind{validated[0].Kind, validated[1].Kind, validated[2].Kind, validated[3].Kind})
+}
+
 func TestSource_Equal(t *testing.T) {
 	var correctInterval = 60
 	var incorrectInterval = 10
