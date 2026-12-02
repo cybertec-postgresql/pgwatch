@@ -2095,6 +2095,17 @@ metrics:
                     (select round(100.0 * coalesce(max(last_value::numeric / max_value), 0), 2)::float from q_seq_data where not cycle) as max_used_pct,
                     (select count(*) from q_seq_data where not cycle and last_value::numeric / max_value > 0.5) as p50_used_seq_count,
                     (select count(*) from q_seq_data where not cycle and last_value::numeric / max_value > 0.75) as p75_used_seq_count
+    server_log_checkpoints:
+        description: >
+            Reports each completed Postgres checkpoint and restartpoint from the server log (log_checkpoints = on):
+            buffers written, WAL files added, removed and recycled, write, sync and total times, synced files,
+            distance and estimate. One row per event, at most 100 per interval. Recognises the English message
+            only. Uses the same log parser as server_log_event_counts.
+        sqls:
+            14: |-
+                /*
+                  Dummy placeholder - special handling in gatherer code for log parsing
+                */
     server_log_event_counts:
         description: >
             This metric enables the Postgres server log "tailing" for errors. It can't be used for remote setups, though,
@@ -5087,6 +5098,7 @@ presets:
             replication: 120
             replication_slots: 120
             sequence_health: 3600
+            server_log_checkpoints: 60
             server_log_event_counts: 60
             server_log_patterns: 60
             settings_num: 7200
@@ -5319,6 +5331,7 @@ presets:
             replication_slot_stats: 30
             replication_slots: 30
             sequence_health: 30
+            server_log_checkpoints: 30
             server_log_event_counts: 30
             server_log_patterns: 30
             settings_num: 30

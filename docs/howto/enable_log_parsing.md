@@ -2,7 +2,7 @@
 title: Enable log parsing
 ---
 
-This how-to turns on pgwatch's server log parsing so that PostgreSQL server log severities are counted per database and per instance (`server_log_event_counts`), and log records are counted per message pattern (`server_log_patterns`).
+This how-to turns on pgwatch's server log parsing so that PostgreSQL server log severities are counted per database and per instance (`server_log_event_counts`), log records are counted per message pattern (`server_log_patterns`), and completed checkpoints are reported one row each (`server_log_checkpoints`).
 
 For background, see [Advanced features → PostgreSQL server log parsing](../concept/advanced_features.md#postgresql-server-log-parsing).
 
@@ -16,7 +16,7 @@ For background, see [Advanced features → PostgreSQL server log parsing](../con
 
 ## Steps
 
-1. Activate `server_log_event_counts`, `server_log_patterns`, or both on the source. The simplest way is to pick a preset that includes them (the built-in `full` and `debug` presets do) or to add them directly to the source's metrics list:
+1. Activate `server_log_event_counts`, `server_log_patterns`, `server_log_checkpoints`, or any of them on the source. The simplest way is to pick a preset that includes them (the built-in `full` and `debug` presets do) or to add them directly to the source's metrics list:
 
     ```yaml
     - name: my-postgres
@@ -25,10 +25,11 @@ For background, see [Advanced features → PostgreSQL server log parsing](../con
       custom_metrics:
         server_log_event_counts: 60
         server_log_patterns: 60
+        server_log_checkpoints: 60
       is_enabled: true
     ```
 
-    Both metrics share one log parser per source, and each is sent at its own interval.
+    The metrics share one log parser per source, and each is sent at its own interval.
 
 2. Choose the parsing mode. pgwatch picks automatically:
 
@@ -65,6 +66,22 @@ Each record is reduced to a template by [pglogwatch](https://github.com/pashagol
 Rows count the whole instance, not only the source's database. Per severity, the 100 patterns with the highest counts are stored; the rest are summed into one `other` row, so the counts of a severity add up to its `_total` column in `server_log_event_counts`. An interval with no records stores no rows. With `log_min_duration_statement` or `log_connections` set, the `log` severity shows which statements are slow and who connects.
 
 In the Prometheus sink the `tag_` columns become labels; `template` is a text column and is not exposed.
+
+## What `server_log_checkpoints` stores
+
+With `log_checkpoints = on` (the default since PostgreSQL 15), PostgreSQL logs one record when a checkpoint or restartpoint completes. One row per record is stored, with the time of the record:
+
+| Column | Meaning |
+|---|---|
+| `tag_kind` | `checkpoint` or `restartpoint` |
+| `buffers_written`, `buffers_pct` | Buffers written, and their share of shared buffers in percent |
+| `slru_buffers_written` | SLRU buffers written; null before PostgreSQL 17 |
+| `wal_added`, `wal_removed`, `wal_recycled` | WAL files added, removed and recycled |
+| `write_ms`, `sync_ms`, `total_ms` | Write, sync and total time in milliseconds |
+| `sync_files`, `sync_longest_ms`, `sync_average_ms` | Files synced, and the longest and average sync time of a file in milliseconds |
+| `distance_kb`, `estimate_kb` | Distance and estimate in kilobytes |
+
+At most 100 rows are stored per interval, and an interval without a checkpoint stores none. The record is recognised by its English text, so a server with `lc_messages` set to another language yields no rows. In the Prometheus sink only one row per label set is exposed per scrape.
 
 ## Notes
 
