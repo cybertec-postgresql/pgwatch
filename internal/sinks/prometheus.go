@@ -98,7 +98,7 @@ func NewPrometheusWriter(ctx context.Context, connstr string) (promw *Prometheus
 			Help:      "Number of errors while executing metric queries",
 		}),
 	}
-	promw.ownMetricNames = gatheredMetricNames(prometheus.DefaultGatherer)
+	promw.ownMetricNames = promw.gatherOwnMetricNames(prometheus.DefaultGatherer)
 
 	if err = prometheus.Register(promw); err != nil {
 		return
@@ -124,6 +124,12 @@ func NewPrometheusWriter(ctx context.Context, connstr string) (promw *Prometheus
 
 	l.Info(`measurements sink is activated`)
 	return
+}
+
+func (promw *PrometheusWriter) gatherOwnMetricNames(g prometheus.Gatherer) map[string]struct{} {
+	self := prometheus.NewRegistry()
+	self.MustRegister(promw.lastScrapeErrors, promw.totalScrapes, promw.totalScrapeFailures)
+	return gatheredMetricNames(prometheus.Gatherers{g, self})
 }
 
 func gatheredMetricNames(g prometheus.Gatherer) map[string]struct{} {

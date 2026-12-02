@@ -426,7 +426,7 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 	ctx, logOut := testutil.NewTestLogger(t, logrus.WarnLevel)
 	promw := newTestPrometheusWriter("pgwatch")
 	promw.logger = log.GetLogger(ctx)
-	promw.ownMetricNames = gatheredMetricNames(reg)
+	promw.ownMetricNames = promw.gatherOwnMetricNames(reg)
 	reg.MustRegister(promw)
 
 	epoch := time.Now().UnixNano()
@@ -443,6 +443,8 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 	for range 3 { // repeated writes must not repeat the clash warning
 		require.NoError(t, promw.Write(promEnv("exporter-a", "go_goroutines", "Number of goroutines.", "gauge", 12)))
 	}
+	// e.g. scraping another pgwatch instance exposes the writer's own self-metrics
+	require.NoError(t, promw.Write(promEnv("other-pgwatch", "pgwatch_test_total_scrapes", "Total scrape attempts.", "counter", 99)))
 	require.NoError(t, promw.Write(promEnv("exporter-a", "namedprocess_namegroup_num_procs", "Processes in this group.", "gauge", 42)))
 	require.NoError(t, promw.Write(promEnv("exporter-a", "namedprocess_namegroup_cpu_seconds_total", "CPU usage in seconds.", "counter", 1.5)))
 	// same family from another exporter version with a different HELP text
@@ -455,12 +457,14 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 		families[mf.GetName()] = mf
 	}
 
-	t.Run("clashing family dropped, pgwatch's own kept", func(t *testing.T) {
-		mf := families["go_goroutines"]
-		require.NotNil(t, mf)
-		require.Len(t, mf.GetMetric(), 1)
-		assert.Empty(t, mf.GetMetric()[0].GetLabel(), "only pgwatch's own unlabelled series is expected")
-		assert.Equal(t, 1, strings.Count(logOut.String(), "dropping scraped metric family"), "clash is warned once")
+	t.Run("clashing families dropped, pgwatch's own kept", func(t *testing.T) {
+		for _, name := range []string{"go_goroutines", "pgwatch_test_total_scrapes"} {
+			mf := families[name]
+			require.NotNil(t, mf, name)
+			require.Len(t, mf.GetMetric(), 1, name)
+			assert.Empty(t, mf.GetMetric()[0].GetLabel(), "only pgwatch's own unlabelled %s series is expected", name)
+		}
+		assert.Equal(t, 2, strings.Count(logOut.String(), "dropping scraped metric family"), "each clash is warned once")
 	})
 
 	t.Run("HELP and TYPE preserved", func(t *testing.T) {
