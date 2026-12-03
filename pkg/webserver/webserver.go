@@ -88,7 +88,7 @@ func Init(ctx context.Context, opts CmdOpts, mrw metrics.ReaderWriter, srw sourc
 	mux.Handle(s.basePath+"preset", NewEnsureAuth(s.handlePresets))
 	mux.Handle(s.basePath+"preset/{name}", NewEnsureAuth(s.handlePresetItem))
 	mux.Handle(s.basePath+"log", NewEnsureAuth(s.serveWsLog))
-	mux.HandleFunc(s.basePath+"login", s.handleLogin)
+	mux.HandleFunc("POST "+s.basePath+"login", s.handleLogin)
 	mux.HandleFunc(s.basePath+"liveness", s.handleLiveness)
 	mux.HandleFunc(s.basePath+"readiness", s.handleReadiness)
 

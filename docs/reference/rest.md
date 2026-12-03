@@ -18,6 +18,8 @@ $ curl -X POST http://localhost:8080/login \
 eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdXRob3JpemVkIjp0cnVlLCJleHAiOjE3NTI3MDY0OTYsInVzZXJuYW1lIjoieW91cl91c2VybmFtZSJ9.sPpNgpqtjZJqNfgfmypdR3rvlPQxxMtsg2v2WLPVbUA
 ```
 
+`/login` accepts `POST` only. Any other method is answered by the web UI (or `404` with `--web-disable=ui`), so a UI served by pgwatch can use `/login` as a client route.
+
 Use the returned token in the Authorization header for subsequent requests:
 
 ```bash
