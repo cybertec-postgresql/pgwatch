@@ -12,6 +12,7 @@ import (
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/cmdopts"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/log"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/reaper"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
@@ -23,12 +24,14 @@ import (
 //
 // Experimental: the bootstrap is new API and may still grow methods.
 type App struct {
-	opts       *cmdopts.Options
-	logger     log.LoggerHooker
-	reaper     reaper.ReadierReaper
-	web        *webserver.WebUIServer
-	uiProvider ui.Provider
-	routes     func(mux *http.ServeMux, basePath string, auth func(http.HandlerFunc) http.Handler)
+	opts        *cmdopts.Options
+	logger      log.LoggerHooker
+	reaper      reaper.ReadierReaper
+	web         *webserver.WebUIServer
+	uiProvider  ui.Provider
+	routes      func(mux *http.ServeMux, basePath string, auth func(http.HandlerFunc) http.Handler)
+	wrapMetrics func(metrics.ReaderWriter) metrics.ReaderWriter
+	wrapSources func(sources.ReaderWriter) sources.ReaderWriter
 	// needsUpgrade defaults to opts.NeedsSchemaUpgrade; it is a seam for tests.
 	needsUpgrade func() (bool, error)
 	exitCode     atomic.Int32
@@ -77,8 +80,8 @@ func (a *App) MonitoredSources() sources.SourceConns {
 }
 
 // Run executes the startup sequence — configuration readers, sink writer,
-// schema check, web server — and then blocks in the measurement gathering loop
-// until ctx is cancelled or an interrupt arrives. It returns the process exit
+// schema check, reader wrappers, web server — and then blocks in the
+// measurement gathering loop until ctx is cancelled or an interrupt arrives. It returns the process exit
 // code: cmdopts.ExitCodeOK on a clean stop, ExitCodeConfigError,
 // ExitCodeUpgradeError or ExitCodeWebUIError when a startup step fails,
 // ExitCodeUserCancel when the OS interrupted it and ExitCodeFatalError on a
@@ -121,6 +124,13 @@ func (a *App) Run(ctx context.Context) (code int) {
 
 	if a.opts.Metrics.DirectOSStats {
 		a.logger.Warning("--direct-os-stats flag is deprecated, direct OS access is now applied automatically for relevant metrics if on same host.")
+	}
+
+	if a.wrapMetrics != nil {
+		a.opts.MetricsReaderWriter = a.wrapMetrics(a.opts.MetricsReaderWriter)
+	}
+	if a.wrapSources != nil {
+		a.opts.SourcesReaderWriter = a.wrapSources(a.opts.SourcesReaderWriter)
 	}
 
 	var err error

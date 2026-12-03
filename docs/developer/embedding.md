@@ -15,12 +15,13 @@ Everything on this page is public API covered by the
 $ go get github.com/cybertec-postgresql/pgwatch/v7@latest
 ```
 
-There are four extension points, and you can use any subset of them:
+There are five extension points, and you can use any subset of them:
 
 | Extension point | What it gives you |
 |---|---|
 | [`ui.Provider`](#a-web-ui-of-your-own) | your own web UI instead of the bundled React one |
 | [`app.WithRoutes`](#extra-http-endpoints) | extra HTTP endpoints behind the same login |
+| [`app.WithMetrics`, `app.WithSources`](#wrapping-the-configuration-readers) | see and change every read and write of the metric and source configuration |
 | [`cmdopts.Extension`](#your-own-flags-and-subcommands) | your own flag groups and subcommands |
 | [`pkg/app`](#running-the-collector) | the whole pgwatch startup sequence, exit codes included |
 
@@ -148,6 +149,34 @@ callstack.
 
 `App` also exposes `Options()`, `Logger()` and `Ready()` if you need to reach
 into the running instance.
+
+## Wrapping the configuration readers
+
+`app.WithMetrics` and `app.WithSources` each take a function that receives the
+reader `Run` created and returns the one everybody uses. `Run` applies them
+once, after the schema check and before the web server and the reaper start, so
+both see only the wrapped readers. That includes edits made through the web UI
+and the REST API, whatever the configuration kind (YAML, files or PostgreSQL).
+
+```go
+type extraMetrics struct{ metrics.ReaderWriter }
+
+func (e extraMetrics) GetMetrics() (*metrics.Metrics, error) {
+    m, err := e.ReaderWriter.GetMetrics()
+    // add your own definitions to m
+    return m, err
+}
+
+a, err := app.New(ctx, opts, app.WithMetrics(func(rw metrics.ReaderWriter) metrics.ReaderWriter {
+    return extraMetrics{rw}
+}))
+```
+
+Embed the reader and override only what you change. A nil function wraps
+nothing, and an option given twice keeps the last one, so compose two wrappers
+in one function. `Run` does not check what the function returns: returning nil
+is a bug in the embedder. `Options()` returns the wrapped readers once `Run`
+has applied them.
 
 ## Reading the monitored sources
 
