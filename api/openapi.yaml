@@ -1,0 +1,562 @@
+openapi: 3.1.0
+info:
+  title: pgwatch REST API
+  version: 1.0.0
+  summary: The REST API served by the pgwatch web server.
+  description: |
+    Describes the API as served. JSON keys are the Go field names of the structs
+    (`ConnStr`, `IsEnabled`, `SQLs`), because none of them carries a `json` tag.
+    Error answers are plain text.
+
+    The first path segment of every route below is reserved: `login`, `source`,
+    `test-connect`, `metric`, `preset`, `log`, `liveness` and `readiness`. A UI
+    served by pgwatch should not use one of them as a client route.
+
+    `OPTIONS` is answered with `200` by the CORS middleware before any route
+    sees it and is not listed. A method a route does not accept answers `405`.
+  license:
+    name: BSD-3-Clause
+    url: https://github.com/cybertec-postgresql/pgwatch/blob/master/LICENSE
+servers:
+  - url: /
+    description: |
+      The server with an empty `--web-base-path`. With `--web-base-path=pgwatch`
+      every path below is prefixed with `/pgwatch`.
+security:
+  - TokenHeader: []
+  - TokenQuery: []
+tags:
+  - name: auth
+  - name: sources
+  - name: metrics
+  - name: presets
+  - name: operations
+paths:
+  /login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in and get a token
+      description: |
+        Any credentials are accepted when the server runs with neither a user
+        nor a password. The token is valid for eight hours and for this server
+        process only.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "200":
+          description: The token, to send back in the `Token` header or query parameter.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /source:
+    get:
+      tags: [sources]
+      operationId: listSources
+      summary: List the sources
+      responses:
+        "200":
+          description: All sources. The body is JSON, served as `text/plain`.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Source"
+            text/plain:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Source"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [sources]
+      operationId: createSource
+      summary: Create a source
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Source"
+      responses:
+        "201":
+          description: Created.
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /source/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      tags: [sources]
+      operationId: getSource
+      summary: Get a source
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [sources]
+      operationId: updateSource
+      summary: Replace a source
+      description: The `Name` in the body must equal `{name}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Source"
+      responses:
+        "200":
+          description: Updated.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [sources]
+      operationId: deleteSource
+      summary: Delete a source
+      description: An unknown name answers `200` too.
+      responses:
+        "200":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /test-connect:
+    post:
+      tags: [sources]
+      operationId: testConnect
+      summary: Test a connection string
+      requestBody:
+        required: true
+        description: The connection string, as the raw body.
+        content:
+          text/plain:
+            schema:
+              type: string
+      responses:
+        "200":
+          description: The database answered. The body is empty.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+  /metric:
+    get:
+      tags: [metrics]
+      operationId: listMetrics
+      summary: List the metrics
+      responses:
+        "200":
+          description: Metric name to definition. The body is JSON, served as `text/plain`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetricMap"
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/MetricMap"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [metrics]
+      operationId: createMetrics
+      summary: Create one or more metrics
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MetricMap"
+      responses:
+        "201":
+          description: Created.
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /metric/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      tags: [metrics]
+      operationId: getMetric
+      summary: Get a metric
+      responses:
+        "200":
+          description: The metric.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Metric"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [metrics]
+      operationId: updateMetric
+      summary: Replace a metric
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Metric"
+      responses:
+        "200":
+          description: Updated.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [metrics]
+      operationId: deleteMetric
+      summary: Delete a metric
+      description: An unknown name answers `200` too.
+      responses:
+        "200":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /preset:
+    get:
+      tags: [presets]
+      operationId: listPresets
+      summary: List the presets
+      responses:
+        "200":
+          description: Preset name to definition. The body is JSON, served as `text/plain`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresetMap"
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/PresetMap"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [presets]
+      operationId: createPresets
+      summary: Create one or more presets
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresetMap"
+      responses:
+        "201":
+          description: Created.
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /preset/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      tags: [presets]
+      operationId: getPreset
+      summary: Get a preset
+      responses:
+        "200":
+          description: The preset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Preset"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    put:
+      tags: [presets]
+      operationId: updatePreset
+      summary: Replace a preset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Preset"
+      responses:
+        "200":
+          description: Updated.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags: [presets]
+      operationId: deletePreset
+      summary: Delete a preset
+      description: An unknown name answers `200` too.
+      responses:
+        "200":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /log:
+    get:
+      tags: [operations]
+      operationId: streamLog
+      summary: Stream the server log over a websocket
+      description: |
+        Browsers cannot set headers on a websocket, so send the token as the
+        `Token` query parameter.
+      responses:
+        "101":
+          description: Switching protocols. One text frame per log line follows.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+  /liveness:
+    get:
+      tags: [operations]
+      operationId: liveness
+      summary: Liveness probe
+      description: Answers any method, not only `GET`.
+      security: []
+      responses:
+        "200":
+          description: Alive. The body is JSON, served as `text/plain`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "503":
+          description: Shutting down. The body is JSON, served as `text/plain`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/Status"
+  /readiness:
+    get:
+      tags: [operations]
+      operationId: readiness
+      summary: Readiness probe
+      description: Answers any method, not only `GET`.
+      security: []
+      responses:
+        "200":
+          description: Ready. The body is JSON, served as `text/plain`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "503":
+          description: Busy. The body is JSON, served as `text/plain`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+            text/plain:
+              schema:
+                $ref: "#/components/schemas/Status"
+components:
+  securitySchemes:
+    TokenHeader:
+      type: apiKey
+      in: header
+      name: Token
+      description: The token from `login`.
+    TokenQuery:
+      type: apiKey
+      in: query
+      name: Token
+      description: The token from `login`, for clients that cannot set headers.
+  parameters:
+    Name:
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Error:
+      description: A plain-text message.
+      content:
+        text/plain:
+          schema:
+            type: string
+  schemas:
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [user, password]
+      properties:
+        user:
+          type: string
+        password:
+          type: string
+    Status:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable, busy]
+    MetricIntervals:
+      description: Metric name to the collection interval in seconds.
+      type: object
+      additionalProperties:
+        type: integer
+    Source:
+      type: object
+      additionalProperties: false
+      required: [Name]
+      properties:
+        Name:
+          type: string
+        Group:
+          type: string
+        ConnStr:
+          type: string
+        Kind:
+          description: Empty for a source read from a YAML file that has no `kind`.
+          type: string
+          enum:
+            - postgres
+            - postgres-continuous-discovery
+            - pgbouncer
+            - pgpool
+            - patroni
+            - prometheus
+            - ""
+        IncludePattern:
+          type: string
+        ExcludePattern:
+          type: string
+        PresetMetrics:
+          type: string
+        PresetMetricsStandby:
+          type: string
+        Metrics:
+          description: |
+            Metric name to the collection interval in seconds. `null` for a source
+            read from a YAML file that has no `custom_metrics`, `{}` for one read
+            from the configuration database.
+          type: [object, "null"]
+          additionalProperties:
+            type: integer
+        MetricsStandby:
+          description: Like `Metrics`, for a standby.
+          type: [object, "null"]
+          additionalProperties:
+            type: integer
+        IsEnabled:
+          type: boolean
+        CustomTags:
+          type: [object, "null"]
+          additionalProperties:
+            type: string
+        OnlyIfMaster:
+          type: boolean
+    Metric:
+      type: object
+      additionalProperties: false
+      required: [SQLs]
+      properties:
+        SQLs:
+          description: PostgreSQL version number, as a string key, to SQL text.
+          type: object
+          propertyNames:
+            pattern: "^[0-9]+$"
+          additionalProperties:
+            type: string
+        InitSQL:
+          type: string
+        NodeStatus:
+          type: string
+        Gauges:
+          type: [array, "null"]
+          items:
+            type: string
+        IsInstanceLevel:
+          type: boolean
+        StorageName:
+          type: string
+        Description:
+          type: string
+    MetricMap:
+      type: object
+      additionalProperties:
+        $ref: "#/components/schemas/Metric"
+    Preset:
+      type: object
+      additionalProperties: false
+      required: [Metrics]
+      properties:
+        Description:
+          type: string
+        Metrics:
+          $ref: "#/components/schemas/MetricIntervals"
+    PresetMap:
+      type: object
+      additionalProperties:
+        $ref: "#/components/schemas/Preset"
