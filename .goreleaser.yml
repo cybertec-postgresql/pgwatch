@@ -34,7 +34,7 @@ archives:
     - src: "./contrib/sample.sources.yaml"
       dst: "sample.sources.yaml"
     - src: "./contrib/sample.systemd.service"
-      dst: "/etc/pgwatch/sample.systemd.service"
+      dst: "sample.systemd.service"
 
 
 checksum:
