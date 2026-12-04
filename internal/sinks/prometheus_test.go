@@ -449,6 +449,8 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 	require.NoError(t, promw.Write(promEnv("exporter-a", "namedprocess_namegroup_cpu_seconds_total", "CPU usage in seconds.", "counter", 1.5)))
 	// same family from another exporter version with a different HELP text
 	require.NoError(t, promw.Write(promEnv("exporter-b", "namedprocess_namegroup_num_procs", "Number of processes.", "gauge", 7)))
+	require.NoError(t, promw.Write(promEnv("exporter-b", "namedprocess_namegroup_cpu_seconds_total", "", "gauge", 3)))
+	require.NoError(t, promw.Write(promEnv("exporter-a", "no_help_metric", "", "", 1)))
 
 	mfs, err := reg.Gather()
 	require.NoError(t, err, "forwarded families must not conflict with pgwatch's own metrics")
@@ -471,7 +473,21 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 		mf := families["namedprocess_namegroup_cpu_seconds_total"]
 		require.NotNil(t, mf)
 		assert.Equal(t, "CPU usage in seconds.", mf.GetHelp())
-		assert.Equal(t, dto.MetricType_COUNTER, mf.GetType())
+		assert.Equal(t, dto.MetricType_COUNTER, mf.GetType(), "exporter-b's gauge follows exporter-a")
+		assert.Len(t, mf.GetMetric(), 2)
+	})
+
+	t.Run("missing HELP falls back to family name", func(t *testing.T) {
+		mf := families["no_help_metric"]
+		require.NotNil(t, mf)
+		assert.Equal(t, "no_help_metric", mf.GetHelp())
+		assert.Equal(t, dto.MetricType_UNTYPED, mf.GetType())
+	})
+
+	t.Run("removed source warns again", func(t *testing.T) {
+		require.NoError(t, promw.SyncMetric("exporter-a", "", DeleteOp))
+		require.NoError(t, promw.Write(promEnv("exporter-a", "go_goroutines", "Number of goroutines.", "gauge", 12)))
+		assert.Equal(t, 3, strings.Count(logOut.String(), "dropping scraped metric family"))
 	})
 
 	t.Run("first seen HELP/TYPE used for all sources", func(t *testing.T) {

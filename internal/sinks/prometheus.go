@@ -54,7 +54,7 @@ type PrometheusWriter struct {
 	totalScrapes        prometheus.Counter
 	totalScrapeFailures prometheus.Counter
 
-	ownMetricNames map[string]struct{}
+	ownMetricNames map[string]struct{} // gathered once at startup
 	clashWarned    sync.Map
 }
 
@@ -65,6 +65,8 @@ type promDescMeta struct {
 }
 
 const promInstanceUpStateMetric = "instance_up"
+
+const promSourceKind = "prometheus" // sources.SourcePrometheus
 
 // timestamps older than that will be ignored on the Prom scraper side anyway, so better don't emit at all and just log a notice
 const promCacheTTL = time.Minute * time.Duration(10)
@@ -129,11 +131,10 @@ func NewPrometheusWriter(ctx context.Context, connstr string) (promw *Prometheus
 func (promw *PrometheusWriter) gatherOwnMetricNames(g prometheus.Gatherer) map[string]struct{} {
 	self := prometheus.NewRegistry()
 	self.MustRegister(promw.lastScrapeErrors, promw.totalScrapes, promw.totalScrapeFailures)
-	return gatheredMetricNames(prometheus.Gatherers{g, self})
-}
-
-func gatheredMetricNames(g prometheus.Gatherer) map[string]struct{} {
-	mfs, _ := g.Gather()
+	mfs, err := prometheus.Gatherers{g, self}.Gather()
+	if err != nil {
+		promw.logger.WithError(err).Warning("own metric names may be incomplete")
+	}
 	names := make(map[string]struct{}, len(mfs))
 	for _, mf := range mfs {
 		names[mf.GetName()] = struct{}{}
@@ -162,7 +163,7 @@ func (promw *PrometheusWriter) Write(msg metrics.MeasurementEnvelope) error {
 	if len(msg.Data) == 0 {
 		return nil
 	}
-	if msg.SourceKind == "prometheus" && promw.isOwnMetric(msg.MetricName) {
+	if msg.SourceKind == promSourceKind && promw.isOwnMetric(msg.MetricName) {
 		if _, warned := promw.clashWarned.LoadOrStore(msg.DBName+"\x00"+msg.MetricName, struct{}{}); !warned {
 			promw.logger.WithField("source", msg.DBName).WithField("metric", msg.MetricName).
 				Warning("dropping scraped metric family: pgwatch already exposes a metric with this name")
@@ -184,6 +185,14 @@ func (promw *PrometheusWriter) SyncMetric(sourceName, metricName string, op Sync
 	switch op {
 	case DeleteOp:
 		promw.PurgeCacheEntry(sourceName, metricName)
+		if metricName == "" { // source removed: warn again if it comes back
+			promw.clashWarned.Range(func(k, _ any) bool {
+				if strings.HasPrefix(k.(string), sourceName+"\x00") {
+					promw.clashWarned.Delete(k)
+				}
+				return true
+			})
+		}
 	case AddOp:
 		promw.InitCacheEntry(sourceName)
 	}
@@ -199,7 +208,7 @@ var notSupportedMetrics = map[string]struct{}{
 }
 
 func (promw *PrometheusWriter) AddCacheEntry(dbUnique, metric string, msgArr metrics.MeasurementEnvelope) { // cache structure: [dbUnique][metric]lastly_fetched_data
-	if _, ok := notSupportedMetrics[metric]; ok && msgArr.SourceKind != "prometheus" {
+	if _, ok := notSupportedMetrics[metric]; ok && msgArr.SourceKind != promSourceKind {
 		return // not supported for DB-sourced metrics
 	}
 	promw.Lock()
@@ -299,7 +308,7 @@ func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope,
 		return
 	}
 
-	isPromSource := msg.SourceKind == "prometheus"
+	isPromSource := msg.SourceKind == promSourceKind
 
 	promw.RLock()
 	gauges := promw.gauges[msg.MetricName]

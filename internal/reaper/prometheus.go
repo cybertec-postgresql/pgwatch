@@ -162,10 +162,7 @@ func (pr *PromReaper) ScrapeAll(ctx context.Context) ([]metrics.MeasurementEnvel
 	return result, nil
 }
 
-// promEnvelopeType returns the type that matches the single value
-// promMetricValue keeps for a family. Gauges and counters keep their type.
-// Histograms and summaries are flattened to one number, so, like any other
-// type, they are reported as untyped (empty string).
+// histograms and summaries are flattened to one value, so they are untyped ("")
 func promEnvelopeType(mtype dto.MetricType) string {
 	switch mtype {
 	case dto.MetricType_GAUGE:
