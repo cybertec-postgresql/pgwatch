@@ -413,7 +413,7 @@ func TestPrometheusWriter_PromSourcedEnvelope(t *testing.T) {
 
 // TestPrometheusWriter_PromSourceHelpTypeAndClashes covers #1649: families
 // scraped from Prometheus sources keep their HELP and TYPE, families clashing
-// with pgwatch's own runtime metrics are dropped (warned once), and the same
+// with pgwatch's own runtime metrics are dropped (warned once per source), and the same
 // family from several sources gets one consistent HELP/TYPE. The registry
 // mirrors the default one pgwatch serves (Go and process collectors).
 func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
@@ -434,15 +434,18 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 		return metrics.MeasurementEnvelope{
 			DBName:     db,
 			MetricName: family,
-			SourceKind: "prometheus",
+			SourceKind: promSourceKind,
 			PromHelp:   help,
 			PromType:   typ,
 			Data:       metrics.Measurements{{family: value, metrics.EpochColumnName: epoch}},
 		}
 	}
+	const clashWarning = "dropping scraped families"
 	for range 3 { // repeated writes must not repeat the clash warning
 		require.NoError(t, promw.Write(promEnv("exporter-a", "go_goroutines", "Number of goroutines.", "gauge", 12)))
 	}
+	// a second clashing family of the same source does not warn again
+	require.NoError(t, promw.Write(promEnv("exporter-a", "go_threads", "Number of OS threads.", "gauge", 8)))
 	// e.g. scraping another pgwatch instance exposes the writer's own self-metrics
 	require.NoError(t, promw.Write(promEnv("other-pgwatch", "pgwatch_test_total_scrapes", "Total scrape attempts.", "counter", 99)))
 	require.NoError(t, promw.Write(promEnv("exporter-a", "namedprocess_namegroup_num_procs", "Processes in this group.", "gauge", 42)))
@@ -466,7 +469,7 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 			require.Len(t, mf.GetMetric(), 1, name)
 			assert.Empty(t, mf.GetMetric()[0].GetLabel(), "only pgwatch's own unlabelled %s series is expected", name)
 		}
-		assert.Equal(t, 2, strings.Count(logOut.String(), "dropping scraped metric family"), "each clash is warned once")
+		assert.Equal(t, 2, strings.Count(logOut.String(), clashWarning), "each source is warned once")
 	})
 
 	t.Run("HELP and TYPE preserved", func(t *testing.T) {
@@ -484,18 +487,18 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 		assert.Equal(t, dto.MetricType_UNTYPED, mf.GetType())
 	})
 
-	t.Run("removed source warns again", func(t *testing.T) {
-		require.NoError(t, promw.SyncMetric("exporter-a", "", DeleteOp))
-		require.NoError(t, promw.Write(promEnv("exporter-a", "go_goroutines", "Number of goroutines.", "gauge", 12)))
-		assert.Equal(t, 3, strings.Count(logOut.String(), "dropping scraped metric family"))
-	})
-
 	t.Run("first seen HELP/TYPE used for all sources", func(t *testing.T) {
 		mf := families["namedprocess_namegroup_num_procs"]
 		require.NotNil(t, mf)
 		assert.Equal(t, "Processes in this group.", mf.GetHelp(), "exporter-a sorts first")
 		assert.Equal(t, dto.MetricType_GAUGE, mf.GetType())
 		assert.Len(t, mf.GetMetric(), 2, "series from both exporters are kept")
+	})
+
+	t.Run("removed source warns again", func(t *testing.T) { // mutates promw, keep last
+		require.NoError(t, promw.SyncMetric("exporter-a", "", DeleteOp))
+		require.NoError(t, promw.Write(promEnv("exporter-a", "go_goroutines", "Number of goroutines.", "gauge", 12)))
+		assert.Equal(t, 3, strings.Count(logOut.String(), clashWarning))
 	})
 }
 

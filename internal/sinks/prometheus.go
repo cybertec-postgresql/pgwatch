@@ -165,9 +165,9 @@ func (promw *PrometheusWriter) Write(msg metrics.MeasurementEnvelope) error {
 		return nil
 	}
 	if msg.SourceKind == promSourceKind && promw.isOwnMetric(msg.MetricName) {
-		if _, warned := promw.clashWarned.LoadOrStore(msg.DBName+"\x00"+msg.MetricName, struct{}{}); !warned {
+		if _, warned := promw.clashWarned.LoadOrStore(msg.DBName, struct{}{}); !warned { // once per source
 			promw.logger.WithField("source", msg.DBName).WithField("metric", msg.MetricName).
-				Warning("dropping scraped metric family: pgwatch already exposes a metric with this name")
+				Warning("dropping scraped families that pgwatch already exposes under the same name")
 		}
 		return nil
 	}
@@ -186,13 +186,8 @@ func (promw *PrometheusWriter) SyncMetric(sourceName, metricName string, op Sync
 	switch op {
 	case DeleteOp:
 		promw.PurgeCacheEntry(sourceName, metricName)
-		if metricName == "" { // source removed: warn again if it comes back
-			promw.clashWarned.Range(func(k, _ any) bool {
-				if strings.HasPrefix(k.(string), sourceName+"\x00") {
-					promw.clashWarned.Delete(k)
-				}
-				return true
-			})
+		if metricName == "" { // source removed or reconfigured: warn again
+			promw.clashWarned.Delete(sourceName)
 		}
 	case AddOp:
 		promw.InitCacheEntry(sourceName)
@@ -299,9 +294,7 @@ func (promw *PrometheusWriter) snapshotCache() PromMetricCache {
 // For prom-sourced envelopes (SourceKind == "prometheus") the original family
 // name is used as the fully-qualified metric name with no pgwatch namespace
 // prefix, and each measurement's own epoch_ns is used as the timestamp.
-// The scraped HELP text and type are kept; promFamilies (may be nil) records
-// the HELP/TYPE used per family name, and an already recorded entry takes
-// precedence, keeping families consistent across Prometheus sources.
+// promFamilies (may be nil): the first HELP/TYPE recorded per family wins.
 // For all other sources the existing namespace+family+field naming and a
 // single envelope-level timestamp are applied.
 func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope, ch chan<- prometheus.Metric, promFamilies map[string]promDescMeta) (written int, errorCount int) {
