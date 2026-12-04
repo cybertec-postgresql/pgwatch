@@ -13,6 +13,7 @@ import (
 
 	"github.com/cybertec-postgresql/pgwatch/v6/internal/log"
 	"github.com/cybertec-postgresql/pgwatch/v6/internal/metrics"
+	"github.com/cybertec-postgresql/pgwatch/v6/internal/sources"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/common/model"
@@ -66,7 +67,7 @@ type promDescMeta struct {
 
 const promInstanceUpStateMetric = "instance_up"
 
-const promSourceKind = "prometheus" // sources.SourcePrometheus
+const promSourceKind = string(sources.SourcePrometheus)
 
 // timestamps older than that will be ignored on the Prom scraper side anyway, so better don't emit at all and just log a notice
 const promCacheTTL = time.Minute * time.Duration(10)
