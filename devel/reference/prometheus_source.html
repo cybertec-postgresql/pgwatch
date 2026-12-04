@@ -1945,6 +1945,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#forwarding-to-the-prometheus-sink" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forwarding to the Prometheus sink
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2356,6 +2367,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#forwarding-to-the-prometheus-sink" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forwarding to the Prometheus sink
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2535,6 +2557,9 @@
 </span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">    </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">node1</span>
 </span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">  </span><span class="nt">is_enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </span></code></pre></div>
+<h2 id="forwarding-to-the-prometheus-sink">Forwarding to the Prometheus sink</h2>
+<p>With <code>--sink=prometheus://...</code>, forwarded families keep the exporter's original <code># HELP</code> text and <code># TYPE</code>. Gauges and counters keep their type; histograms and summaries are forwarded as a single untyped value. If several sources expose the same family with different <code># HELP</code> texts or types, those of the first source by name (case-sensitive, so <code>Zeta</code> sorts before <code>alpha</code>) that currently has data are used for all of them, so they can change when that source stops reporting.</p>
+<p>pgwatch exposes its own metrics (<code>go_*</code>, <code>process_*</code> and the sink's <code>&lt;namespace&gt;_exporter_*</code> self-metrics) on the same endpoint. A forwarded family with the same name as one of them is dropped, and a warning naming the first such family is logged once per source. A clash with a family that pgwatch builds from a database source (<code>&lt;namespace&gt;_&lt;metric&gt;_&lt;field&gt;</code>) is not detected.</p>
 
 
 

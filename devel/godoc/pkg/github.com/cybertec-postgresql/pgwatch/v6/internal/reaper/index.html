@@ -168,6 +168,9 @@ and send measurements to sinks.
 				<dd><a href="#init">func init()</a></dd>
 			
 				
+				<dd><a href="#promEnvelopeType">func promEnvelopeType(mtype dto.MetricType) string</a></dd>
+			
+				
 				<dd><a href="#promMetricValue">func promMetricValue(m *dto.Metric, mtype dto.MetricType) float64</a></dd>
 			
 				
@@ -839,7 +842,21 @@ so including them would double-count and skew percentage calculations.
 		
 			
 			
-			<h2 id="promMetricValue">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L164">promMetricValue</a>
+			<h2 id="promEnvelopeType">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L166">promEnvelopeType</a>
+				<a class="permalink" href="#promEnvelopeType">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func promEnvelopeType(mtype <a href="https://pkg.go.dev/github.com/prometheus/client_model/go/">dto</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_model/go/#MetricType">MetricType</a>) <a href="https://pkg.go.dev/builtin/#string">string</a></pre>
+			<p>histograms and summaries are flattened to one value, so they are untyped (&quot;&quot;)
+
+			
+			
+
+		
+			
+			
+			<h2 id="promMetricValue">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L179">promMetricValue</a>
 				<a class="permalink" href="#promMetricValue">&#xb6;</a>
 				
 				
@@ -1559,7 +1576,7 @@ measurement channel.
 		
 			
 			
-			<h2 id="PromReaper">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L24">PromReaper</a>
+			<h2 id="PromReaper">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L25">PromReaper</a>
 				<a class="permalink" href="#PromReaper">&#xb6;</a>
 				
 				
@@ -1584,7 +1601,7 @@ It runs a GCD-based tick loop and applies per-family emit-interval gating.
 
 			
 				
-				<h3 id="NewPromSourceReaper">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L31">NewPromSourceReaper</a>
+				<h3 id="NewPromSourceReaper">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L32">NewPromSourceReaper</a>
 					<a class="permalink" href="#NewPromSourceReaper">&#xb6;</a>
 					
 					
@@ -1598,7 +1615,7 @@ It runs a GCD-based tick loop and applies per-family emit-interval gating.
 
 			
 				
-				<h3 id="PromReaper.Reap">func (*PromReaper) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L59">Reap</a>
+				<h3 id="PromReaper.Reap">func (*PromReaper) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L60">Reap</a>
 					<a class="permalink" href="#PromReaper.Reap">&#xb6;</a>
 					
 					
@@ -1612,7 +1629,7 @@ on every GCD tick and emits envelopes that have passed their per-family interval
 				
 			
 				
-				<h3 id="PromReaper.ScrapeAll">func (*PromReaper) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L107">ScrapeAll</a>
+				<h3 id="PromReaper.ScrapeAll">func (*PromReaper) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L108">ScrapeAll</a>
 					<a class="permalink" href="#PromReaper.ScrapeAll">&#xb6;</a>
 					
 					
@@ -1628,7 +1645,7 @@ family, and epoch_ns set from the sample timestamp (ms→ns) or time.Now().
 				
 			
 				
-				<h3 id="PromReaper.calcScrapeInterval">func (*PromReaper) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L42">calcScrapeInterval</a>
+				<h3 id="PromReaper.calcScrapeInterval">func (*PromReaper) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/reaper/prometheus.go.html#L43">calcScrapeInterval</a>
 					<a class="permalink" href="#PromReaper.calcScrapeInterval">&#xb6;</a>
 					
 					

@@ -130,6 +130,9 @@
 				<dd><a href="#convertSyncOp">func convertSyncOp(op SyncOp) pb.SyncOp</a></dd>
 			
 				
+				<dd><a href="#promValueType">func promValueType(t string) prometheus.ValueType</a></dd>
+			
+				
 				<dd><a href="#registeredMigrationsCount">func registeredMigrationsCount() int</a></dd>
 			
 			
@@ -300,7 +303,13 @@
 					<dd>&nbsp; &nbsp; <a href="#PrometheusWriter.Write">func (promw *PrometheusWriter) Write(msg metrics.MeasurementEnvelope) error</a></dd>
 				
 					
-					<dd>&nbsp; &nbsp; <a href="#PrometheusWriter.WritePromMetrics">func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope, ch chan&lt;- prometheus.Metric) (written int, errorCount int)</a></dd>
+					<dd>&nbsp; &nbsp; <a href="#PrometheusWriter.WritePromMetrics">func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope, ch chan&lt;- prometheus.Metric, promFamilies map[string]promDescMeta) (written int, errorCount int)</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#PrometheusWriter.gatherOwnMetricNames">func (promw *PrometheusWriter) gatherOwnMetricNames(g prometheus.Gatherer) map[string]struct{}</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#PrometheusWriter.isOwnMetric">func (promw *PrometheusWriter) isOwnMetric(name string) bool</a></dd>
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#PrometheusWriter.snapshotCache">func (promw *PrometheusWriter) snapshotCache() PromMetricCache</a></dd>
@@ -374,6 +383,11 @@
 					<dd>&nbsp; &nbsp; <a href="#copyFromMeasurements.Values">func (c *copyFromMeasurements) Values() ([]any, error)</a></dd>
 				
 			
+				
+				<dd><a href="#promDescMeta">type promDescMeta</a></dd>
+				
+				
+			
 			
 			</dl>
 			</div><!-- #manual-nav -->
@@ -418,6 +432,9 @@
 			
 				
 				<pre>const <span id="promInstanceUpStateMetric">promInstanceUpStateMetric</span> = &#34;instance_up&#34;</pre>
+			
+				
+				<pre>const <span id="promSourceKind">promSourceKind</span> = <a href="https://pkg.go.dev/builtin/#string">string</a>(<a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/">sources</a>.<a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/#SourcePrometheus">SourcePrometheus</a>)</pre>
 			
 				
 				<pre>const <span id="sqlSchemaTypeIsTimescale">sqlSchemaTypeIsTimescale</span> = `SELECT schema_type = &#39;timescale&#39; FROM admin.storage_schema_type`</pre>
@@ -710,6 +727,19 @@
 			<pre>func convertSyncOp(op <a href="#SyncOp">SyncOp</a>) <a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/api/pb/">pb</a>.<a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/api/pb/#SyncOp">SyncOp</a></pre>
 			<p>convertSyncOp converts sinks.SyncOp to pb.SyncOp
 
+			
+			
+
+		
+			
+			
+			<h2 id="promValueType">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L462">promValueType</a>
+				<a class="permalink" href="#promValueType">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func promValueType(t <a href="https://pkg.go.dev/builtin/#string">string</a>) <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#ValueType">ValueType</a></pre>
+			
 			
 			
 
@@ -1330,7 +1360,7 @@ This is used to avoid listing the same source multiple times in Grafana dropdown
 		
 			
 			
-			<h2 id="PromMetricCache">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L21">PromMetricCache</a>
+			<h2 id="PromMetricCache">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L22">PromMetricCache</a>
 				<a class="permalink" href="#PromMetricCache">&#xb6;</a>
 				
 				
@@ -1353,7 +1383,7 @@ This is used to avoid listing the same source multiple times in Grafana dropdown
 		
 			
 			
-			<h2 id="PrometheusWriter">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L44">PrometheusWriter</a>
+			<h2 id="PrometheusWriter">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L45">PrometheusWriter</a>
 				<a class="permalink" href="#PrometheusWriter">&#xb6;</a>
 				
 				
@@ -1390,6 +1420,9 @@ regardless of Go map iteration order.
 <span id="PrometheusWriter.lastScrapeErrors"></span>    lastScrapeErrors    <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#Gauge">Gauge</a>
 <span id="PrometheusWriter.totalScrapes"></span>    totalScrapes        <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#Counter">Counter</a>
 <span id="PrometheusWriter.totalScrapeFailures"></span>    totalScrapeFailures <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#Counter">Counter</a>
+
+<span id="PrometheusWriter.ownMetricNames"></span>    ownMetricNames map[<a href="https://pkg.go.dev/builtin/#string">string</a>]struct{} <span class="comment">// gathered once at startup</span>
+<span id="PrometheusWriter.clashWarned"></span>    clashWarned    <a href="https://pkg.go.dev/sync/">sync</a>.<a href="https://pkg.go.dev/sync/#Map">Map</a>
 }
 </pre>
 
@@ -1403,7 +1436,7 @@ regardless of Go map iteration order.
 
 			
 				
-				<h3 id="NewPrometheusWriter">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L63">NewPrometheusWriter</a>
+				<h3 id="NewPrometheusWriter">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L75">NewPrometheusWriter</a>
 					<a class="permalink" href="#NewPrometheusWriter">&#xb6;</a>
 					
 					
@@ -1416,7 +1449,7 @@ regardless of Go map iteration order.
 
 			
 				
-				<h3 id="PrometheusWriter.AddCacheEntry">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L164">AddCacheEntry</a>
+				<h3 id="PrometheusWriter.AddCacheEntry">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L207">AddCacheEntry</a>
 					<a class="permalink" href="#PrometheusWriter.AddCacheEntry">&#xb6;</a>
 					
 					
@@ -1428,7 +1461,7 @@ regardless of Go map iteration order.
 				
 			
 				
-				<h3 id="PrometheusWriter.Collect">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L202">Collect</a>
+				<h3 id="PrometheusWriter.Collect">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L245">Collect</a>
 					<a class="permalink" href="#PrometheusWriter.Collect">&#xb6;</a>
 					
 					
@@ -1443,7 +1476,7 @@ background Write() calls update it
 				
 			
 				
-				<h3 id="PrometheusWriter.DefineMetrics">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L125">DefineMetrics</a>
+				<h3 id="PrometheusWriter.DefineMetrics">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L152">DefineMetrics</a>
 					<a class="permalink" href="#PrometheusWriter.DefineMetrics">&#xb6;</a>
 					
 					
@@ -1456,7 +1489,7 @@ background Write() calls update it
 				
 			
 				
-				<h3 id="PrometheusWriter.Describe">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L196">Describe</a>
+				<h3 id="PrometheusWriter.Describe">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L239">Describe</a>
 					<a class="permalink" href="#PrometheusWriter.Describe">&#xb6;</a>
 					
 					
@@ -1470,7 +1503,7 @@ collector&quot; per the prometheus.Collector contract
 				
 			
 				
-				<h3 id="PrometheusWriter.InitCacheEntry">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L176">InitCacheEntry</a>
+				<h3 id="PrometheusWriter.InitCacheEntry">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L219">InitCacheEntry</a>
 					<a class="permalink" href="#PrometheusWriter.InitCacheEntry">&#xb6;</a>
 					
 					
@@ -1482,7 +1515,7 @@ collector&quot; per the prometheus.Collector contract
 				
 			
 				
-				<h3 id="PrometheusWriter.Println">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L120">Println</a>
+				<h3 id="PrometheusWriter.Println">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L147">Println</a>
 					<a class="permalink" href="#PrometheusWriter.Println">&#xb6;</a>
 					
 					
@@ -1495,7 +1528,7 @@ collector&quot; per the prometheus.Collector contract
 				
 			
 				
-				<h3 id="PrometheusWriter.PurgeCacheEntry">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L184">PurgeCacheEntry</a>
+				<h3 id="PrometheusWriter.PurgeCacheEntry">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L227">PurgeCacheEntry</a>
 					<a class="permalink" href="#PrometheusWriter.PurgeCacheEntry">&#xb6;</a>
 					
 					
@@ -1507,7 +1540,7 @@ collector&quot; per the prometheus.Collector contract
 				
 			
 				
-				<h3 id="PrometheusWriter.SyncMetric">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L146">SyncMetric</a>
+				<h3 id="PrometheusWriter.SyncMetric">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L186">SyncMetric</a>
 					<a class="permalink" href="#PrometheusWriter.SyncMetric">&#xb6;</a>
 					
 					
@@ -1521,7 +1554,7 @@ allowing the writer to purge or initialize cache entries as needed
 				
 			
 				
-				<h3 id="PrometheusWriter.Write">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L136">Write</a>
+				<h3 id="PrometheusWriter.Write">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L163">Write</a>
 					<a class="permalink" href="#PrometheusWriter.Write">&#xb6;</a>
 					
 					
@@ -1534,17 +1567,18 @@ allowing the writer to purge or initialize cache entries as needed
 				
 			
 				
-				<h3 id="PrometheusWriter.WritePromMetrics">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L255">WritePromMetrics</a>
+				<h3 id="PrometheusWriter.WritePromMetrics">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L301">WritePromMetrics</a>
 					<a class="permalink" href="#PrometheusWriter.WritePromMetrics">&#xb6;</a>
 					
 					
 				</h3>
-				<pre>func (promw *<a href="#PrometheusWriter">PrometheusWriter</a>) WritePromMetrics(msg <a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/metrics/">metrics</a>.<a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/metrics/#MeasurementEnvelope">MeasurementEnvelope</a>, ch chan&lt;- <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#Metric">Metric</a>) (written <a href="https://pkg.go.dev/builtin/#int">int</a>, errorCount <a href="https://pkg.go.dev/builtin/#int">int</a>)</pre>
+				<pre>func (promw *<a href="#PrometheusWriter">PrometheusWriter</a>) WritePromMetrics(msg <a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/metrics/">metrics</a>.<a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/metrics/#MeasurementEnvelope">MeasurementEnvelope</a>, ch chan&lt;- <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#Metric">Metric</a>, promFamilies map[<a href="https://pkg.go.dev/builtin/#string">string</a>]promDescMeta) (written <a href="https://pkg.go.dev/builtin/#int">int</a>, errorCount <a href="https://pkg.go.dev/builtin/#int">int</a>)</pre>
 				<p>WritePromMetrics converts a MeasurementEnvelope into Prometheus const metrics
 and sends them directly to ch. Returns the count of metrics written and errors encountered.
 <p>For prom-sourced envelopes (SourceKind == &quot;prometheus&quot;) the original family
 name is used as the fully-qualified metric name with no pgwatch namespace
 prefix, and each measurement&apos;s own epoch_ns is used as the timestamp.
+promFamilies (may be nil): the first HELP/TYPE recorded per family wins.
 For all other sources the existing namespace+family+field naming and a
 single envelope-level timestamp are applied.
 
@@ -1553,7 +1587,31 @@ single envelope-level timestamp are applied.
 				
 			
 				
-				<h3 id="PrometheusWriter.snapshotCache">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L239">snapshotCache</a>
+				<h3 id="PrometheusWriter.gatherOwnMetricNames">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L132">gatherOwnMetricNames</a>
+					<a class="permalink" href="#PrometheusWriter.gatherOwnMetricNames">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (promw *<a href="#PrometheusWriter">PrometheusWriter</a>) gatherOwnMetricNames(g <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#Gatherer">Gatherer</a>) map[<a href="https://pkg.go.dev/builtin/#string">string</a>]struct{}</pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="PrometheusWriter.isOwnMetric">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L179">isOwnMetric</a>
+					<a class="permalink" href="#PrometheusWriter.isOwnMetric">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func (promw *<a href="#PrometheusWriter">PrometheusWriter</a>) isOwnMetric(name <a href="https://pkg.go.dev/builtin/#string">string</a>) <a href="https://pkg.go.dev/builtin/#bool">bool</a></pre>
+				
+				
+				
+				
+			
+				
+				<h3 id="PrometheusWriter.snapshotCache">func (*PrometheusWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L284">snapshotCache</a>
 					<a class="permalink" href="#PrometheusWriter.snapshotCache">&#xb6;</a>
 					
 					
@@ -1886,6 +1944,33 @@ already drained the metric before the server reported the error.
 				
 				
 				
+			
+		
+			
+			
+			<h2 id="promDescMeta">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sinks/prometheus.go.html#L62">promDescMeta</a>
+				<a class="permalink" href="#promDescMeta">&#xb6;</a>
+				
+				
+			</h2>
+			
+			<pre>type promDescMeta struct {
+<span id="promDescMeta.fqName"></span>    fqName    <a href="https://pkg.go.dev/builtin/#string">string</a>
+<span id="promDescMeta.help"></span>    help      <a href="https://pkg.go.dev/builtin/#string">string</a>
+<span id="promDescMeta.valueType"></span>    valueType <a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/">prometheus</a>.<a href="https://pkg.go.dev/github.com/prometheus/client_golang/prometheus/#ValueType">ValueType</a>
+}
+</pre>
+
+			
+
+			
+
+			
+			
+			
+
+			
+
 			
 		
 	
