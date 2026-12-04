@@ -44,6 +44,7 @@ jobs:
     - name: Release via goreleaser
       uses: goreleaser/goreleaser-action@v7
       with:
+        version: v2.20.4
         args: release
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
