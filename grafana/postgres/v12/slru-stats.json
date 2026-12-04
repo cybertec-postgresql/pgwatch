@@ -47,11 +47,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#28781e",
                 "value": 0
               },
               {
-                "color": "red",
+                "color": "#d44a3a",
                 "value": 80
               }
             ]
@@ -66,6 +66,7 @@
         "x": 0,
         "y": 0
       },
+      "description": "Cumulative counters for each SLRU cache since the last statistics reset. Many blocks read compared to hits suggest the cache is too small.",
       "id": 3,
       "options": {
         "cellHeight": "sm",
@@ -164,7 +165,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#28781e",
                 "value": 0
               }
             ]
@@ -179,6 +180,7 @@
         "x": 0,
         "y": 11
       },
+      "description": "Blocks read, blocks written, flushes and truncates per aggregation interval. Sustained reads or writes suggest the cache is too small.",
       "id": 1,
       "maxPerRow": 4,
       "options": {
@@ -234,7 +236,9 @@
   ],
   "preload": false,
   "schemaVersion": 42,
-  "tags": [],
+  "tags": [
+    "pgwatch"
+  ],
   "templating": {
     "list": [
       {
@@ -244,6 +248,7 @@
         },
         "definition": "SELECT DISTINCT dbname FROM admin.all_distinct_dbname_metrics WHERE metric = 'stat_slru' ORDER BY 1;",
         "description": "",
+        "label": "Source Name",
         "name": "dbname",
         "options": [],
         "query": "SELECT DISTINCT dbname FROM admin.all_distinct_dbname_metrics WHERE metric = 'stat_slru' ORDER BY 1;",
@@ -259,6 +264,7 @@
           "text": "10m",
           "value": "10m"
         },
+        "label": "Aggregation interval",
         "name": "agg_interval",
         "options": [
           {
@@ -317,12 +323,13 @@
           "text": "All",
           "value": "$__all"
         },
-        "definition": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = 'test' and time > now() - '1d'::interval order by 1 desc;",
+        "definition": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = '$dbname' and time > now() - '1d'::interval order by 1 desc;",
         "description": "",
         "includeAll": true,
+        "label": "SLRU Name",
         "name": "slru_name",
         "options": [],
-        "query": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = 'test' and time > now() - '1d'::interval order by 1 desc;",
+        "query": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = '$dbname' and time > now() - '1d'::interval order by 1 desc;",
         "refresh": 1,
         "regex": "",
         "type": "query"
@@ -336,6 +343,6 @@
   "timepicker": {},
   "timezone": "browser",
   "title": "SLRU stats",
-  "uid": "adz9wtv",
-  "version": 11
+  "uid": "slru-stats",
+  "version": 1
 }

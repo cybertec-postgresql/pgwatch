@@ -81,7 +81,7 @@
               "transformations": []
             }
           },
-          "description": "",
+          "description": "Blocks read, blocks written, flushes and truncates per aggregation interval. Sustained reads or writes suggest the cache is too small.",
           "id": 1,
           "links": [],
           "title": "SLRU: $slru_name",
@@ -132,7 +132,7 @@
                     "mode": "absolute",
                     "steps": [
                       {
-                        "color": "green",
+                        "color": "#28781e",
                         "value": 0
                       }
                     ]
@@ -210,7 +210,7 @@
               "transformations": []
             }
           },
-          "description": "",
+          "description": "Cumulative counters for each SLRU cache since the last statistics reset. Many blocks read compared to hits suggest the cache is too small.",
           "id": 3,
           "links": [],
           "title": "Total",
@@ -237,11 +237,11 @@
                     "mode": "absolute",
                     "steps": [
                       {
-                        "color": "green",
+                        "color": "#28781e",
                         "value": 0
                       },
                       {
-                        "color": "red",
+                        "color": "#d44a3a",
                         "value": 80
                       }
                     ]
@@ -340,7 +340,9 @@
       }
     },
     "preload": false,
-    "tags": [],
+    "tags": [
+      "pgwatch"
+    ],
     "timeSettings": {
       "autoRefresh": "",
       "autoRefreshIntervals": [
@@ -374,6 +376,7 @@
           "definition": "SELECT DISTINCT dbname FROM admin.all_distinct_dbname_metrics WHERE metric = 'stat_slru' ORDER BY 1;",
           "hide": "dontHide",
           "includeAll": false,
+          "label": "Source Name",
           "multi": false,
           "name": "dbname",
           "options": [],
@@ -403,6 +406,7 @@
             "value": "10m"
           },
           "hide": "dontHide",
+          "label": "Aggregation interval",
           "name": "agg_interval",
           "options": [
             {
@@ -464,9 +468,10 @@
             "text": "All",
             "value": "$__all"
           },
-          "definition": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = 'test' and time > now() - '1d'::interval order by 1 desc;",
+          "definition": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = '$dbname' and time > now() - '1d'::interval order by 1 desc;",
           "hide": "dontHide",
           "includeAll": true,
+          "label": "SLRU Name",
           "multi": false,
           "name": "slru_name",
           "options": [],
@@ -474,7 +479,7 @@
             "group": "postgres",
             "kind": "DataQuery",
             "spec": {
-              "__legacyStringValue": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = 'test' and time > now() - '1d'::interval order by 1 desc;"
+              "__legacyStringValue": "select distinct tag_data->>'name' as slru_name from  stat_slru where dbname = '$dbname' and time > now() - '1d'::interval order by 1 desc;"
             },
             "version": "v0"
           },
