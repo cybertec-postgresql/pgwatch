@@ -91,6 +91,6 @@ Use `custom_tags` to attach arbitrary key-value pairs to every stored data point
 
 ## Forwarding to the Prometheus sink
 
-With `--sink=prometheus://...`, forwarded families keep the exporter's original `# HELP` text and `# TYPE`. Gauges and counters keep their type; histograms and summaries are forwarded as a single untyped value. If several sources expose the same family with different `# HELP` texts or types, those of the first source in alphabetical order that currently has data are used for all of them, so they can change when that source stops reporting.
+With `--sink=prometheus://...`, forwarded families keep the exporter's original `# HELP` text and `# TYPE`. Gauges and counters keep their type; histograms and summaries are forwarded as a single untyped value. If several sources expose the same family with different `# HELP` texts or types, those of the first source by name (case-sensitive, so `Zeta` sorts before `alpha`) that currently has data are used for all of them, so they can change when that source stops reporting.
 
 pgwatch exposes its own metrics (`go_*`, `process_*` and the sink's `<namespace>_exporter_*` self-metrics) on the same endpoint. A forwarded family with the same name as one of them is dropped, and a warning naming the first such family is logged once per source. A clash with a family that pgwatch builds from a database source (`<namespace>_<metric>_<field>`) is not detected.

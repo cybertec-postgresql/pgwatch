@@ -411,11 +411,8 @@ func TestPrometheusWriter_PromSourcedEnvelope(t *testing.T) {
 	})
 }
 
-// TestPrometheusWriter_PromSourceHelpTypeAndClashes covers #1649: families
-// scraped from Prometheus sources keep their HELP and TYPE, families clashing
-// with pgwatch's own runtime metrics are dropped (warned once per source), and the same
-// family from several sources gets one consistent HELP/TYPE. The registry
-// mirrors the default one pgwatch serves (Go and process collectors).
+// covers #1649: HELP/TYPE kept and consistent across sources, clashes with
+// pgwatch's own metrics dropped
 func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(
@@ -493,6 +490,13 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 		assert.Equal(t, "Processes in this group.", mf.GetHelp(), "exporter-a sorts first")
 		assert.Equal(t, dto.MetricType_GAUGE, mf.GetType())
 		assert.Len(t, mf.GetMetric(), 2, "series from both exporters are kept")
+	})
+
+	t.Run("source with only clashing families is still known", func(t *testing.T) {
+		promw.RLock()
+		defer promw.RUnlock()
+		assert.Contains(t, promw.Cache, "other-pgwatch")
+		assert.Empty(t, promw.Cache["other-pgwatch"])
 	})
 
 	t.Run("removed source warns again", func(t *testing.T) { // mutates promw, keep last

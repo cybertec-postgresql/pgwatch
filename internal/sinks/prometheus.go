@@ -169,6 +169,7 @@ func (promw *PrometheusWriter) Write(msg metrics.MeasurementEnvelope) error {
 			promw.logger.WithField("source", msg.DBName).WithField("metric", msg.MetricName).
 				Warning("dropping scraped families that pgwatch already exposes under the same name")
 		}
+		promw.InitCacheEntry(msg.DBName) // Collect must not report "no dbs configured"
 		return nil
 	}
 	promw.AddCacheEntry(msg.DBName, msg.MetricName, msg)
