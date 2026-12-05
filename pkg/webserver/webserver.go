@@ -38,6 +38,7 @@ type WebUIServer struct {
 	indexHTML           []byte // pre-rendered index.html content
 	uiProvider          ui.Provider
 	corsOrigin          string
+	authenticator       Authenticator
 	routes              func(mux *http.ServeMux, basePath string, auth func(http.HandlerFunc) http.Handler)
 	metricsReaderWriter metrics.ReaderWriter
 	sourcesReaderWriter sources.ReaderWriter
@@ -75,20 +76,25 @@ func Init(ctx context.Context, opts CmdOpts, mrw metrics.ReaderWriter, srw sourc
 	// WithCORSOrigin wins over the flag, which wins over the built-in default.
 	s.corsOrigin = cmp.Or(s.corsOrigin, opts.WebCORSOrigin, DefaultCORSOrigin)
 
+	auth := s.authenticator
+	if auth == nil {
+		auth = defaultAuthenticator{s}
+	}
+
 	s.basePath = "/" + opts.WebBasePath
 	if opts.WebBasePath != "" {
 		s.basePath += "/"
 	}
 
-	mux.Handle(s.basePath+"source", NewEnsureAuth(s.handleSources))
-	mux.Handle(s.basePath+"source/{name}", NewEnsureAuth(s.handleSourceItem))
-	mux.Handle(s.basePath+"test-connect", NewEnsureAuth(s.handleTestConnect))
-	mux.Handle(s.basePath+"metric", NewEnsureAuth(s.handleMetrics))
-	mux.Handle(s.basePath+"metric/{name}", NewEnsureAuth(s.handleMetricItem))
-	mux.Handle(s.basePath+"preset", NewEnsureAuth(s.handlePresets))
-	mux.Handle(s.basePath+"preset/{name}", NewEnsureAuth(s.handlePresetItem))
-	mux.Handle(s.basePath+"log", NewEnsureAuth(s.serveWsLog))
-	mux.HandleFunc(s.basePath+"login", s.handleLogin)
+	mux.Handle(s.basePath+"source", auth.Wrap(s.handleSources))
+	mux.Handle(s.basePath+"source/{name}", auth.Wrap(s.handleSourceItem))
+	mux.Handle(s.basePath+"test-connect", auth.Wrap(s.handleTestConnect))
+	mux.Handle(s.basePath+"metric", auth.Wrap(s.handleMetrics))
+	mux.Handle(s.basePath+"metric/{name}", auth.Wrap(s.handleMetricItem))
+	mux.Handle(s.basePath+"preset", auth.Wrap(s.handlePresets))
+	mux.Handle(s.basePath+"preset/{name}", auth.Wrap(s.handlePresetItem))
+	mux.Handle(s.basePath+"log", auth.Wrap(s.serveWsLog))
+	mux.HandleFunc(s.basePath+"login", auth.Login)
 	mux.HandleFunc(s.basePath+"liveness", s.handleLiveness)
 	mux.HandleFunc(s.basePath+"readiness", s.handleReadiness)
 
@@ -97,7 +103,7 @@ func Init(ctx context.Context, opts CmdOpts, mrw metrics.ReaderWriter, srw sourc
 	var extMux *http.ServeMux
 	if s.routes != nil {
 		extMux = http.NewServeMux()
-		s.routes(extMux, s.basePath, func(h http.HandlerFunc) http.Handler { return NewEnsureAuth(h) })
+		s.routes(extMux, s.basePath, auth.Wrap)
 	}
 
 	if opts.WebDisable != WebDisableUI {

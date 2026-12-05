@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/webserver"
 )
 
 // Option configures the application before it is run.
@@ -28,5 +29,15 @@ func WithUI(p ui.Provider) Option {
 func WithRoutes(fn func(mux *http.ServeMux, basePath string, auth func(http.HandlerFunc) http.Handler)) Option {
 	return func(a *App) {
 		a.routes = fn
+	}
+}
+
+// WithAuthenticator replaces the built-in login and token check of the web
+// server. It is forwarded to webserver.WithAuthenticator.
+//
+// Experimental: the interface may still change.
+func WithAuthenticator(a webserver.Authenticator) Option {
+	return func(app *App) {
+		app.auth = a
 	}
 }
