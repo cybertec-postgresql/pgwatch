@@ -110,6 +110,51 @@ func TestScrapeAll(t *testing.T) {
 	}
 }
 
+// HELP text and type of each family are carried in the envelope; families
+// flattened to a single value (histogram, summary) and untyped ones report
+// an empty type.
+func TestScrapeAll_PromHelpAndType(t *testing.T) {
+	const body = `# HELP g_metric A gauge.
+# TYPE g_metric gauge
+g_metric 1
+# HELP c_metric_total A counter.
+# TYPE c_metric_total counter
+c_metric_total 2
+# HELP h_metric A histogram.
+# TYPE h_metric histogram
+h_metric_bucket{le="+Inf"} 3
+h_metric_sum 4
+h_metric_count 3
+# HELP s_metric A summary.
+# TYPE s_metric summary
+s_metric_sum 5
+s_metric_count 1
+# TYPE u_metric untyped
+u_metric 6
+`
+	got, err := (&PromReaper{md: newTestPromConn(t, body)}).ScrapeAll(t.Context())
+	require.NoError(t, err)
+
+	testCases := []struct {
+		family   string
+		wantHelp string
+		wantType string
+	}{
+		{"g_metric", "A gauge.", "gauge"},
+		{"c_metric_total", "A counter.", "counter"},
+		{"h_metric", "A histogram.", ""},
+		{"s_metric", "A summary.", ""},
+		{"u_metric", "", ""},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.family, func(t *testing.T) {
+			env := requireEnvelope(t, got, tc.family)
+			assert.Equal(t, tc.wantHelp, env.PromHelp)
+			assert.Equal(t, tc.wantType, env.PromType)
+		})
+	}
+}
+
 func TestScrapeAll_NonFinite(t *testing.T) {
 	const fixture = `# HELP mymetric A metric
 # TYPE mymetric gauge
@@ -334,6 +379,79 @@ func TestPromReaper_ScrapeAllMode(t *testing.T) {
 		synctest.Wait()
 		assert.Equal(t, int32(2), scrapeCount.Load(), "second scrape should occur after 60 s")
 	})
+}
+
+// only families listed in the source's metrics (e.g. expanded from preset_metrics)
+// are forwarded; unlisted families such as go_* and process_* are dropped.
+// In scrape-all mode (no metrics configured) every family is still forwarded.
+func TestPromReaper_PresetFiltering(t *testing.T) {
+	const body = "# HELP go_goroutines Number of goroutines that currently exist.\n# TYPE go_goroutines gauge\ngo_goroutines 12\n" +
+		"# HELP process_open_fds Number of open file descriptors.\n# TYPE process_open_fds gauge\nprocess_open_fds 9\n" +
+		"# HELP namedprocess_namegroup_num_procs Number of processes in this group.\n# TYPE namedprocess_namegroup_num_procs gauge\nnamedprocess_namegroup_num_procs{groupname=\"postgres\"} 42\n" +
+		"# HELP namedprocess_namegroup_memory_bytes Bytes of memory in use.\n# TYPE namedprocess_namegroup_memory_bytes gauge\nnamedprocess_namegroup_memory_bytes{groupname=\"postgres\",memtype=\"resident\"} 1.2e+08\n" +
+		"# HELP namedprocess_namegroup_cpu_seconds_total CPU usage in seconds.\n# TYPE namedprocess_namegroup_cpu_seconds_total counter\nnamedprocess_namegroup_cpu_seconds_total{groupname=\"postgres\",mode=\"user\"} 123.4\n"
+
+	testCases := []struct {
+		name    string
+		metrics metrics.MetricIntervals
+		want    []string
+	}{
+		{
+			name: "preset filters unlisted families",
+			metrics: metrics.MetricIntervals{
+				"namedprocess_namegroup_num_procs":    60,
+				"namedprocess_namegroup_memory_bytes": 60,
+				"metric_absent_from_exporter":         60, // listed but not exposed: must not break anything
+			},
+			want: []string{"namedprocess_namegroup_num_procs", "namedprocess_namegroup_memory_bytes"},
+		},
+		{
+			name: "zero interval disables family",
+			metrics: metrics.MetricIntervals{
+				"namedprocess_namegroup_num_procs":    60,
+				"namedprocess_namegroup_memory_bytes": 0,
+			},
+			want: []string{"namedprocess_namegroup_num_procs"},
+		},
+		{
+			name:    "scrape-all mode forwards everything",
+			metrics: nil,
+			want: []string{
+				"go_goroutines",
+				"process_open_fds",
+				"namedprocess_namegroup_num_procs",
+				"namedprocess_namegroup_memory_bytes",
+				"namedprocess_namegroup_cpu_seconds_total",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &reaper{measurementCh: make(chan metrics.MeasurementEnvelope, 100)}
+				md := fakePromConn(t, sources.Source{
+					Name:    "preset_filter_test",
+					Kind:    sources.SourcePrometheus,
+					Metrics: tc.metrics,
+				}, func(*http.Request) (*http.Response, error) {
+					return fakeResponse(body), nil
+				})
+
+				ctx := log.WithLogger(t.Context(), log.NewNoopLogger())
+				go NewPromSourceReaper(r, md).Reap(ctx)
+
+				// first tick (t=0) completes, then the loop blocks on the next interval
+				synctest.Wait()
+
+				var got []string
+				for len(r.measurementCh) > 0 {
+					got = append(got, (<-r.measurementCh).MetricName)
+				}
+				assert.ElementsMatch(t, tc.want, got)
+			})
+		})
+	}
 }
 
 // per-family emit gating — families respect their configured intervals.
