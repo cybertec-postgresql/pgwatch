@@ -182,7 +182,7 @@ jobs:
     - name: Run GoReleaser
       uses: goreleaser/goreleaser-action@v7
       with:
-        version: latest
+        version: v2.20.4
         args: release --snapshot --skip=publish --clean
 
   test-docker-images:

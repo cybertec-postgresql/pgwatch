@@ -9,6 +9,7 @@ import (
 
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/log"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
@@ -77,10 +78,11 @@ func (pr *PromReaper) Reap(ctx context.Context) {
 			for _, env := range envelopes {
 				if !scrapeAll {
 					emitInterval := pr.md.GetMetricInterval(env.MetricName)
-					if emitInterval > 0 {
-						if last := pr.lastEmitted[env.MetricName]; !last.IsZero() && now.Sub(last) < emitInterval {
-							continue
-						}
+					if emitInterval <= 0 {
+						continue // family not configured for this source (e.g. go_*, process_*) or disabled
+					}
+					if last := pr.lastEmitted[env.MetricName]; !last.IsZero() && now.Sub(last) < emitInterval {
+						continue
 					}
 				}
 				env.DBName = pr.md.Name
@@ -153,9 +155,23 @@ func (pr *PromReaper) ScrapeAll(ctx context.Context) ([]metrics.MeasurementEnvel
 			MetricName: familyName,
 			SourceKind: string(pr.md.Kind),
 			Data:       samples,
+			PromHelp:   mf.GetHelp(),
+			PromType:   promEnvelopeType(mf.GetType()),
 		})
 	}
 	return result, nil
+}
+
+// histograms and summaries are flattened to one value, so they are untyped ("")
+func promEnvelopeType(mtype dto.MetricType) string {
+	switch mtype {
+	case dto.MetricType_GAUGE:
+		return string(model.MetricTypeGauge)
+	case dto.MetricType_COUNTER:
+		return string(model.MetricTypeCounter)
+	default:
+		return ""
+	}
 }
 
 // promMetricValue extracts the primary float64 sample value from a metric

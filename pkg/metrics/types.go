@@ -178,6 +178,8 @@ type MeasurementEnvelope struct {
 	SourceKind string
 	CustomTags map[string]string
 	Data       Measurements
+	PromHelp   string // "# HELP" of a Prometheus-source family
+	PromType   string // "gauge", "counter" or "" (untyped); Prometheus sources only
 }
 
 type Metrics struct {

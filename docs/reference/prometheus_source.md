@@ -2,7 +2,7 @@
 title: Prometheus source
 ---
 
-When you set `kind: prometheus` on a source, pgwatch scrapes an HTTP endpoint that exposes data in the [Prometheus text exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) and forwards every metric family to the configured sink. This page documents the connection-string format and the presets that ship out of the box. For the recipe to wire pgwatch to Patroni or `postgres_exporter`, see [How-to: Monitor a Prometheus exporter](../howto/monitor_prometheus_exporter.md).
+When you set `kind: prometheus` on a source, pgwatch scrapes an HTTP endpoint that exposes data in the [Prometheus text exposition format](https://prometheus.io/docs/instrumenting/exposition_formats/) and forwards the metric families listed in the source's `preset_metrics` or `custom_metrics` to the configured sink; all other families (e.g. `go_*`, `process_*`) are dropped. If no metrics are configured, every metric family is forwarded every 60 seconds. This page documents the connection-string format and the presets that ship out of the box. For the recipe to wire pgwatch to Patroni or `postgres_exporter`, see [How-to: Monitor a Prometheus exporter](../howto/monitor_prometheus_exporter.md).
 
 ## Connection string
 
@@ -88,3 +88,9 @@ Use `custom_tags` to attach arbitrary key-value pairs to every stored data point
     node: node1
   is_enabled: true
 ```
+
+## Forwarding to the Prometheus sink
+
+With `--sink=prometheus://...`, forwarded families keep the exporter's original `# HELP` text and `# TYPE`. Gauges and counters keep their type; histograms and summaries are forwarded as a single untyped value. If several sources expose the same family with different `# HELP` texts or types, those of the first source by name (case-sensitive, so `Zeta` sorts before `alpha`) that currently has data are used for all of them, so they can change when that source stops reporting.
+
+pgwatch exposes its own metrics (`go_*`, `process_*` and the sink's `<namespace>_exporter_*` self-metrics) on the same endpoint. A forwarded family with the same name as one of them is dropped, and a warning naming the first such family is logged once per source. A clash with a family that pgwatch builds from a database source (`<namespace>_<metric>_<field>`) is not detected.
