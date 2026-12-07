@@ -67,7 +67,7 @@
     "@types/react-dom": "^19.0.0",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@typescript-eslint/eslint-plugin": "^8.54.0",
-    "@typescript-eslint/parser": "^8.54.0",
+    "@typescript-eslint/parser": "^8.74.0",
     "@vitejs/plugin-react": "^6.0.2",
     "cross-env": "^10.1.0",
     "eslint": "^9.27.0",
