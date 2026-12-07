@@ -14,3 +14,9 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+
+    # Maintain dependencies for the web UI
+  - package-ecosystem: npm
+    directory: "/internal/webui"
+    schedule:
+      interval: weekly
