@@ -3,6 +3,8 @@ package app
 import (
 	"net/http"
 
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
 )
 
@@ -28,5 +30,28 @@ func WithUI(p ui.Provider) Option {
 func WithRoutes(fn func(mux *http.ServeMux, basePath string, auth func(http.HandlerFunc) http.Handler)) Option {
 	return func(a *App) {
 		a.routes = fn
+	}
+}
+
+// WithMetrics wraps the metric configuration reader Run creates. Run calls fn
+// once, after the schema check and before the web server and the reaper start,
+// so they see only the reader fn returns. Delegate every method you do not
+// change to the reader you are given. A nil fn does nothing, and the last
+// option wins.
+//
+// Experimental: the hook signature may still change.
+func WithMetrics(fn func(metrics.ReaderWriter) metrics.ReaderWriter) Option {
+	return func(a *App) {
+		a.wrapMetrics = fn
+	}
+}
+
+// WithSources wraps the source configuration reader Run creates, like
+// WithMetrics does for metrics.
+//
+// Experimental: the hook signature may still change.
+func WithSources(fn func(sources.ReaderWriter) sources.ReaderWriter) Option {
+	return func(a *App) {
+		a.wrapSources = fn
 	}
 }

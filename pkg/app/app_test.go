@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/cmdopts"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/log"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sinks"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/webserver"
@@ -149,6 +151,128 @@ func TestRun_ExitCodes(t *testing.T) {
 		waitReady(t, a) // the signal handler is in place well before this
 		require.NoError(t, raiseTerm())
 		assert.Equal(t, int(cmdopts.ExitCodeUserCancel), waitCode(t, code))
+	})
+}
+
+type countingSources struct {
+	sources.ReaderWriter
+	calls *atomic.Int32
+}
+
+func (c countingSources) GetSources() (sources.Sources, error) {
+	c.calls.Add(1)
+	return c.ReaderWriter.GetSources()
+}
+
+type tagMetrics struct{ metrics.ReaderWriter }
+
+func TestRun_WrapReaders(t *testing.T) {
+	t.Run("sources wrapper sees reads", func(t *testing.T) {
+		var calls atomic.Int32
+		a, err := New(context.Background(), newOptions(t), WithSources(func(rw sources.ReaderWriter) sources.ReaderWriter {
+			return countingSources{rw, &calls}
+		}))
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		code := make(chan int, 1)
+		go func() { code <- a.Run(ctx) }()
+		waitReady(t, a)
+		assert.Positive(t, calls.Load())
+		cancel()
+		waitCode(t, code)
+	})
+
+	t.Run("options return the wrapped readers", func(t *testing.T) {
+		var calls atomic.Int32
+		a, err := New(context.Background(), newOptions(t),
+			WithMetrics(func(rw metrics.ReaderWriter) metrics.ReaderWriter { return tagMetrics{rw} }),
+			WithSources(func(rw sources.ReaderWriter) sources.ReaderWriter { return countingSources{rw, &calls} }))
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		code := make(chan int, 1)
+		go func() { code <- a.Run(ctx) }()
+		waitReady(t, a)
+		assert.IsType(t, tagMetrics{}, a.Options().MetricsReaderWriter)
+		assert.IsType(t, countingSources{}, a.Options().SourcesReaderWriter)
+		cancel()
+		waitCode(t, code)
+	})
+
+	t.Run("wrappers run after the schema check", func(t *testing.T) {
+		var order []string
+		a, err := New(context.Background(), newOptions(t),
+			WithMetrics(func(rw metrics.ReaderWriter) metrics.ReaderWriter {
+				order = append(order, "wrap")
+				return rw
+			}))
+		require.NoError(t, err)
+		a.needsUpgrade = func() (bool, error) {
+			order = append(order, "check")
+			return false, nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		code := make(chan int, 1)
+		go func() { code <- a.Run(ctx) }()
+		waitReady(t, a)
+		cancel()
+		waitCode(t, code)
+		assert.Equal(t, []string{"check", "wrap"}, order)
+	})
+
+	t.Run("wrappers do not run when startup stops", func(t *testing.T) {
+		wrap := func(called *bool) (func(metrics.ReaderWriter) metrics.ReaderWriter, func(sources.ReaderWriter) sources.ReaderWriter) {
+			return func(rw metrics.ReaderWriter) metrics.ReaderWriter { *called = true; return rw },
+				func(rw sources.ReaderWriter) sources.ReaderWriter { *called = true; return rw }
+		}
+		t.Run("config error", func(t *testing.T) {
+			var called bool
+			m, s := wrap(&called)
+			opts := newOptions(t)
+			opts.Sources.Sources = filepath.Join(t.TempDir(), "no-such-file.yaml")
+			a, err := New(context.Background(), opts, WithMetrics(m), WithSources(s))
+			require.NoError(t, err)
+			assert.Equal(t, int(cmdopts.ExitCodeConfigError), a.Run(context.Background()))
+			assert.False(t, called)
+		})
+		t.Run("upgrade error", func(t *testing.T) {
+			var called bool
+			m, s := wrap(&called)
+			a, err := New(context.Background(), newOptions(t), WithMetrics(m), WithSources(s))
+			require.NoError(t, err)
+			a.needsUpgrade = func() (bool, error) { return true, nil }
+			assert.Equal(t, int(cmdopts.ExitCodeUpgradeError), a.Run(context.Background()))
+			assert.False(t, called)
+		})
+	})
+
+	t.Run("nil wrappers keep the readers", func(t *testing.T) {
+		a, err := New(context.Background(), newOptions(t), WithMetrics(nil), WithSources(nil))
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		code := make(chan int, 1)
+		go func() { code <- a.Run(ctx) }()
+		waitReady(t, a)
+		assert.NotNil(t, a.Options().MetricsReaderWriter)
+		assert.NotNil(t, a.Options().SourcesReaderWriter)
+		assert.NotPanics(t, func() { _, _ = a.Options().SourcesReaderWriter.GetSources() })
+		cancel()
+		waitCode(t, code)
+	})
+
+	t.Run("the last option wins", func(t *testing.T) {
+		var first, second bool
+		a, err := New(context.Background(), newOptions(t),
+			WithMetrics(func(rw metrics.ReaderWriter) metrics.ReaderWriter { first = true; return rw }),
+			WithMetrics(func(rw metrics.ReaderWriter) metrics.ReaderWriter { second = true; return rw }))
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		code := make(chan int, 1)
+		go func() { code <- a.Run(ctx) }()
+		waitReady(t, a)
+		cancel()
+		waitCode(t, code)
+		assert.False(t, first)
+		assert.True(t, second)
 	})
 }
 
