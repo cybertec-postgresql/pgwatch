@@ -184,6 +184,42 @@ $ curl -X POST http://localhost:8080/test-connect \
   -d 'postgresql://user:pass@localhost:5432/dbname'
 ```
 
+With [write-only passwords](#write-only-passwords) on, add `?source=my-postgres` to test the
+connection string of a stored source without knowing its password.
+
+### Write-only passwords
+
+By default `GET /source` and `GET /source/{name}` return every `ConnStr` as stored, password included.
+Start pgwatch with `--web-write-only-passwords` (`PW_WEBWRITEONLYPASSWORDS`) so that a token holder can
+configure sources without being able to read their passwords. The setting is off by default.
+
+With the setting on:
+
+- Reads return the `ConnStr` with the value of every password replaced by `xxxxx`: the password in a URL's
+  userinfo, the `password` and `sslpassword` parameters of a URL, and the `password` and `sslpassword`
+  keywords of a `key=value` string. A string without a password is returned as it is. A string that is
+  not a connection string is returned as `xxxxx`.
+- `PUT /source/{name}` replaces each `xxxxx` with the password stored for the same position. A client can
+  therefore read a source, change another field and write it back. Any other value is a new password, and
+  a missing password removes it. `ConnStr` set to `xxxxx` alone keeps the whole stored string.
+- The stored password is kept only while the rest of the `ConnStr` is unchanged. Otherwise the answer is
+  `400` with `re-enter the password when the connection string changes`. `xxxxx` with no stored password
+  to replace gives `400` with `no stored password to keep`.
+- `POST /source` answers `400` with `ConnStr contains the password placeholder` when `ConnStr` holds `xxxxx`
+  in a password position.
+- `POST /test-connect?source=my-postgres` resolves `xxxxx` against the stored source in the same way. An
+  unknown source gives `404`. Without `source` the body is used as it is.
+
+```bash
+$ curl -H "Token: $TOKEN" http://localhost:8080/source/my-postgres
+{"Name":"my-postgres", ... "ConnStr":"postgresql://user:xxxxx@localhost:5432/dbname", ...}
+```
+
+!!! Note
+    A password that is literally `xxxxx` cannot be set through the REST API while the setting is on.
+    Passwords are stored as before; only the REST API changes. A client that needs the clear text reads it
+    from the configuration database or the YAML file.
+
 ## Metrics API
 
 ### List all metrics

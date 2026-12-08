@@ -270,7 +270,23 @@ func (s *WebUIServer) handleTestConnect(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := db.Ping(context.TODO(), string(p)); err != nil {
+		connStr := string(p)
+		if name := r.URL.Query().Get("source"); name != "" && s.WebWriteOnlyPasswords {
+			stored, found, err := s.storedSource(name)
+			switch {
+			case err != nil:
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			case !found:
+				http.Error(w, sources.ErrSourceNotFound.Error(), http.StatusNotFound)
+				return
+			}
+			if connStr, err = sources.ResolveConnStr(connStr, stored); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+		if err := db.Ping(context.TODO(), connStr); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	default:
