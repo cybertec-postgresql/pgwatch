@@ -56,7 +56,7 @@ func TestHandleSources(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "fail")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -93,9 +93,9 @@ func TestHandleSources(t *testing.T) {
 			ts.handleSources(w, r)
 			resp := w.Result()
 			defer resp.Body.Close()
-			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "mock read error")
+			assert.Contains(t, string(body), "invalid request body")
 		})
 
 		t.Run("Conflict", func(t *testing.T) {
@@ -133,7 +133,7 @@ func TestHandleSources(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "fail")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 
 		t.Run("ReadAllError", func(t *testing.T) {
@@ -144,7 +144,7 @@ func TestHandleSources(t *testing.T) {
 			ts.handleSources(w, r)
 			resp := w.Result()
 			defer resp.Body.Close()
-			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		})
 	})
 
@@ -269,7 +269,7 @@ func TestHandleSourceItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "database connection failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -362,7 +362,7 @@ func TestHandleSourceItem(t *testing.T) {
 		t.Run("InvalidJSON", func(t *testing.T) {
 			mock := &testutil.MockSourcesReaderWriter{}
 			ts := newTestSourceServer(mock)
-			r := newSourceItemRequest(http.MethodPut, "test-source", strings.NewReader("invalid json"))
+			r := newSourceItemRequest(http.MethodPut, "test-source", strings.NewReader("invalid JSON format"))
 			w := httptest.NewRecorder()
 			ts.handleSourceItem(w, r)
 			resp := w.Result()
@@ -389,7 +389,7 @@ func TestHandleSourceItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "update operation failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -451,7 +451,7 @@ func TestHandleSourceItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "delete operation failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 

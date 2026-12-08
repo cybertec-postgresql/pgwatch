@@ -365,8 +365,9 @@ $ curl -H "Token: $TOKEN" -X OPTIONS http://localhost:8080/source/my-postgres
 
 - `200 OK` - Request successful
 - `201 Created` - Resource created successfully
-- `400 Bad Request` - Invalid request parameters
+- `400 Bad Request` - The body is not valid JSON, or the configuration database refused a field. The body names the field, for example `group must match \w+` or `unknown preset my_preset`
 - `401 Unauthorized` - Authentication required or invalid
 - `404 Not Found` - Resource not found
 - `405 Method Not Allowed` - HTTP method not supported for endpoint
-- `500 Internal Server Error` - Server error
+- `409 Conflict` - The resource already exists, or a preset is still used by a source
+- `500 Internal Server Error` - The configuration store failed. The body is `configuration store error`, and the details are in the pgwatch log

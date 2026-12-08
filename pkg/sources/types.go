@@ -14,6 +14,23 @@ import (
 var ErrSourceNotFound = errors.New("source not found")
 var ErrSourceExists = errors.New("source already exists")
 
+// ValidationError reports a source the store refused because one of its fields
+// breaks a rule of the store. Message is safe to show to the client; Err keeps
+// the underlying store error for the log.
+type ValidationError struct {
+	Field   string
+	Message string
+	Err     error
+}
+
+func (e *ValidationError) Error() string {
+	return e.Message
+}
+
+func (e *ValidationError) Unwrap() error {
+	return e.Err
+}
+
 type Kind string
 
 const (

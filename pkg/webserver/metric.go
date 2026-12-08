@@ -1,7 +1,7 @@
 package webserver
 
 import (
-	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
@@ -11,40 +11,27 @@ import (
 )
 
 func (s *WebUIServer) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	var (
-		err    error
-		status = http.StatusInternalServerError
-		params []byte
-		res    string
-	)
-
-	defer func() {
-		if err != nil {
-			http.Error(w, err.Error(), status)
-		}
-	}()
-
 	switch r.Method {
 	case http.MethodGet:
 		// return stored metrics
-		if res, err = s.GetMetrics(); err != nil {
+		res, err := s.GetMetrics()
+		if err != nil {
+			s.writeError(w, r, err)
 			return
 		}
-		_, err = w.Write([]byte(res))
+		_, _ = w.Write([]byte(res))
 
 	case http.MethodPost:
 		// add new stored metric (REST-compliant: POST for creation only)
-		if params, err = io.ReadAll(r.Body); err != nil {
+		params, err := io.ReadAll(r.Body)
+		if err != nil {
+			s.writeError(w, r, fmt.Errorf("%w: %w", errInvalidBody, err))
 			return
 		}
 		// For collection endpoint POST, extract name from request body
 		// The individual endpoint PUT /metric/{name} should be used for updates
-		err = s.CreateMetric(params)
-		if err != nil {
-			if errors.Is(err, metrics.ErrMetricExists) {
-				status = http.StatusConflict
-				return
-			}
+		if err = s.CreateMetric(params); err != nil {
+			s.writeError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -73,9 +60,8 @@ func (s *WebUIServer) GetMetrics() (res string, err error) {
 // UpdateMetric updates the stored metric information
 func (s *WebUIServer) UpdateMetric(name string, params []byte) error {
 	var m metrics.Metric
-	err := jsoniter.ConfigFastest.Unmarshal(params, &m)
-	if err != nil {
-		return err
+	if err := jsoniter.ConfigFastest.Unmarshal(params, &m); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidJSON, err)
 	}
 	return s.metricsReaderWriter.UpdateMetric(name, m)
 }
@@ -85,9 +71,8 @@ func (s *WebUIServer) UpdateMetric(name string, params []byte) error {
 func (s *WebUIServer) CreateMetric(params []byte) error {
 	// For collection endpoint, we expect the JSON to be a map with name as key and metric as value
 	var namedMetrics map[string]metrics.Metric
-	err := jsoniter.ConfigFastest.Unmarshal(params, &namedMetrics)
-	if err != nil {
-		return err
+	if err := jsoniter.ConfigFastest.Unmarshal(params, &namedMetrics); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidJSON, err)
 	}
 	if len(namedMetrics) == 0 {
 		return metrics.ErrInvalidMetric
@@ -118,11 +103,11 @@ func (s *WebUIServer) handleMetricItem(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		s.getMetricByName(w, name)
+		s.getMetricByName(w, r, name)
 	case http.MethodPut:
 		s.updateMetricByName(w, r, name)
 	case http.MethodDelete:
-		s.deleteMetricByName(w, name)
+		s.deleteMetricByName(w, r, name)
 	case http.MethodOptions:
 		w.Header().Set("Allow", "GET, PUT, DELETE, OPTIONS")
 		w.WriteHeader(http.StatusOK)
@@ -133,60 +118,33 @@ func (s *WebUIServer) handleMetricItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // getMetricByName returns a specific metric by name
-func (s *WebUIServer) getMetricByName(w http.ResponseWriter, name string) {
-	var (
-		err    error
-		status = http.StatusInternalServerError
-		mr     *metrics.Metrics
-	)
-
-	defer func() {
-		if err != nil {
-			http.Error(w, err.Error(), status)
-		}
-	}()
-
-	if mr, err = s.metricsReaderWriter.GetMetrics(); err != nil {
+func (s *WebUIServer) getMetricByName(w http.ResponseWriter, r *http.Request, name string) {
+	mr, err := s.metricsReaderWriter.GetMetrics()
+	if err != nil {
+		s.writeError(w, r, err)
 		return
 	}
 
 	if metric, exists := mr.MetricDefs[name]; exists {
 		b, _ := jsoniter.ConfigFastest.Marshal(metric)
 		w.Header().Set("Content-Type", "application/json")
-		_, err = w.Write(b)
+		_, _ = w.Write(b)
 		return
 	}
 
-	err = metrics.ErrMetricNotFound
-	status = http.StatusNotFound
+	s.writeError(w, r, metrics.ErrMetricNotFound)
 }
 
 // updateMetricByName updates an existing metric using PUT semantics
 func (s *WebUIServer) updateMetricByName(w http.ResponseWriter, r *http.Request, name string) {
-	var (
-		err    error
-		params []byte
-		status = http.StatusInternalServerError
-	)
-
-	defer func() {
-		if err != nil {
-			http.Error(w, err.Error(), status)
-		}
-	}()
-
-	if params, err = io.ReadAll(r.Body); err != nil {
-		status = http.StatusBadRequest
+	params, err := io.ReadAll(r.Body)
+	if err != nil {
+		s.writeError(w, r, fmt.Errorf("%w: %w", errInvalidBody, err))
 		return
 	}
 
-	var m metrics.Metric
-	if err = jsoniter.ConfigFastest.Unmarshal(params, &m); err != nil {
-		status = http.StatusBadRequest
-		return
-	}
-
-	if err = s.metricsReaderWriter.UpdateMetric(name, m); err != nil {
+	if err = s.UpdateMetric(name, params); err != nil {
+		s.writeError(w, r, err)
 		return
 	}
 
@@ -194,9 +152,9 @@ func (s *WebUIServer) updateMetricByName(w http.ResponseWriter, r *http.Request,
 }
 
 // deleteMetricByName deletes a metric by name
-func (s *WebUIServer) deleteMetricByName(w http.ResponseWriter, name string) {
+func (s *WebUIServer) deleteMetricByName(w http.ResponseWriter, r *http.Request, name string) {
 	if err := s.metricsReaderWriter.DeleteMetric(name); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.writeError(w, r, err)
 		return
 	}
 
@@ -204,37 +162,25 @@ func (s *WebUIServer) deleteMetricByName(w http.ResponseWriter, name string) {
 }
 
 func (s *WebUIServer) handlePresets(w http.ResponseWriter, r *http.Request) {
-	var (
-		err    error
-		status = http.StatusInternalServerError
-		params []byte
-		res    string
-	)
-
-	defer func() {
-		if err != nil {
-			http.Error(w, err.Error(), status)
-		}
-	}()
-
 	switch r.Method {
 	case http.MethodGet:
 		// return stored Presets
-		if res, err = s.GetPresets(); err != nil {
+		res, err := s.GetPresets()
+		if err != nil {
+			s.writeError(w, r, err)
 			return
 		}
-		_, err = w.Write([]byte(res))
+		_, _ = w.Write([]byte(res))
 
 	case http.MethodPost:
 		// add new stored Preset (REST-compliant: POST for creation only)
-		if params, err = io.ReadAll(r.Body); err != nil {
+		params, err := io.ReadAll(r.Body)
+		if err != nil {
+			s.writeError(w, r, fmt.Errorf("%w: %w", errInvalidBody, err))
 			return
 		}
-		err = s.CreatePreset(params)
-		if err != nil {
-			if errors.Is(err, metrics.ErrPresetExists) {
-				status = http.StatusConflict
-			}
+		if err = s.CreatePreset(params); err != nil {
+			s.writeError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -252,9 +198,8 @@ func (s *WebUIServer) handlePresets(w http.ResponseWriter, r *http.Request) {
 // UpdatePreset updates the stored preset
 func (s *WebUIServer) UpdatePreset(name string, params []byte) error {
 	var p metrics.Preset
-	err := jsoniter.ConfigFastest.Unmarshal(params, &p)
-	if err != nil {
-		return err
+	if err := jsoniter.ConfigFastest.Unmarshal(params, &p); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidJSON, err)
 	}
 	return s.metricsReaderWriter.UpdatePreset(name, p)
 }
@@ -264,9 +209,8 @@ func (s *WebUIServer) UpdatePreset(name string, params []byte) error {
 func (s *WebUIServer) CreatePreset(params []byte) error {
 	// We expect the JSON to be a map with name as key and preset as value
 	var namedPresets map[string]metrics.Preset
-	err := jsoniter.ConfigFastest.Unmarshal(params, &namedPresets)
-	if err != nil {
-		return err
+	if err := jsoniter.ConfigFastest.Unmarshal(params, &namedPresets); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidJSON, err)
 	}
 	if len(namedPresets) == 0 {
 		return metrics.ErrInvalidPreset
@@ -308,11 +252,11 @@ func (s *WebUIServer) handlePresetItem(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		s.getPresetByName(w, name)
+		s.getPresetByName(w, r, name)
 	case http.MethodPut:
 		s.updatePresetByName(w, r, name)
 	case http.MethodDelete:
-		s.deletePresetByName(w, name)
+		s.deletePresetByName(w, r, name)
 	case http.MethodOptions:
 		w.Header().Set("Allow", "GET, PUT, DELETE, OPTIONS")
 		w.WriteHeader(http.StatusOK)
@@ -323,49 +267,33 @@ func (s *WebUIServer) handlePresetItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // getPresetByName returns a specific preset by name
-func (s *WebUIServer) getPresetByName(w http.ResponseWriter, name string) {
-
-	var (
-		err error
-		mr  *metrics.Metrics
-	)
-
-	defer func() {
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
-	}()
-
-	if mr, err = s.metricsReaderWriter.GetMetrics(); err != nil {
+func (s *WebUIServer) getPresetByName(w http.ResponseWriter, r *http.Request, name string) {
+	mr, err := s.metricsReaderWriter.GetMetrics()
+	if err != nil {
+		s.writeError(w, r, err)
 		return
 	}
 
 	if preset, exists := mr.PresetDefs[name]; exists {
 		b, _ := jsoniter.ConfigFastest.Marshal(preset)
 		w.Header().Set("Content-Type", "application/json")
-		_, err = w.Write(b)
+		_, _ = w.Write(b)
 		return
 	}
 
-	http.Error(w, "preset not found", http.StatusNotFound)
+	s.writeError(w, r, metrics.ErrPresetNotFound)
 }
 
 // updatePresetByName updates an existing preset using PUT semantics
 func (s *WebUIServer) updatePresetByName(w http.ResponseWriter, r *http.Request, name string) {
 	params, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		s.writeError(w, r, fmt.Errorf("%w: %w", errInvalidBody, err))
 		return
 	}
 
-	var p metrics.Preset
-	if err := jsoniter.ConfigFastest.Unmarshal(params, &p); err != nil {
-		http.Error(w, "invalid JSON format", http.StatusBadRequest)
-		return
-	}
-
-	if err := s.metricsReaderWriter.UpdatePreset(name, p); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if err = s.UpdatePreset(name, params); err != nil {
+		s.writeError(w, r, err)
 		return
 	}
 
@@ -373,9 +301,9 @@ func (s *WebUIServer) updatePresetByName(w http.ResponseWriter, r *http.Request,
 }
 
 // deletePresetByName deletes a preset by name
-func (s *WebUIServer) deletePresetByName(w http.ResponseWriter, name string) {
+func (s *WebUIServer) deletePresetByName(w http.ResponseWriter, r *http.Request, name string) {
 	if err := s.metricsReaderWriter.DeletePreset(name); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.writeError(w, r, err)
 		return
 	}
 

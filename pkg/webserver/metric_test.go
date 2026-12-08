@@ -56,7 +56,7 @@ func TestHandleMetrics(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "fail")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -100,9 +100,9 @@ func TestHandleMetrics(t *testing.T) {
 			ts.handleMetrics(w, r)
 			resp := w.Result()
 			defer resp.Body.Close()
-			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "mock read error")
+			assert.Contains(t, string(body), "invalid request body")
 		})
 
 		t.Run("CreateFailure", func(t *testing.T) {
@@ -123,7 +123,7 @@ func TestHandleMetrics(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "fail")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 
 		t.Run("Conflict", func(t *testing.T) {
@@ -247,7 +247,7 @@ func TestHandlePresets(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "fail")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -289,9 +289,9 @@ func TestHandlePresets(t *testing.T) {
 			ts.handlePresets(w, r)
 			resp := w.Result()
 			defer resp.Body.Close()
-			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "mock read error")
+			assert.Contains(t, string(body), "invalid request body")
 		})
 
 		t.Run("CreateFailure", func(t *testing.T) {
@@ -312,7 +312,7 @@ func TestHandlePresets(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "fail")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -439,7 +439,7 @@ func TestHandleMetricItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "database connection failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -478,20 +478,20 @@ func TestHandleMetricItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "mock read error")
+			assert.Contains(t, string(body), "invalid request body")
 		})
 
 		t.Run("InvalidJSON", func(t *testing.T) {
 			mock := &testutil.MockMetricsReaderWriter{}
 			ts := newTestMetricServer(mock)
-			r := newMetricItemRequest(http.MethodPut, "test-metric", strings.NewReader("invalid json"))
+			r := newMetricItemRequest(http.MethodPut, "test-metric", strings.NewReader("invalid JSON format"))
 			w := httptest.NewRecorder()
 			ts.handleMetricItem(w, r)
 			resp := w.Result()
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "invalid json")
+			assert.Contains(t, string(body), "invalid JSON format")
 		})
 
 		t.Run("UpdateError", func(t *testing.T) {
@@ -511,7 +511,7 @@ func TestHandleMetricItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "update operation failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -548,7 +548,7 @@ func TestHandleMetricItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "delete operation failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -657,7 +657,7 @@ func TestHandlePresetItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "database connection failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -702,7 +702,7 @@ func TestHandlePresetItem(t *testing.T) {
 		t.Run("InvalidJSON", func(t *testing.T) {
 			mock := &testutil.MockMetricsReaderWriter{}
 			ts := newTestMetricServer(mock)
-			r := newPresetItemRequest(http.MethodPut, "test-preset", strings.NewReader("invalid json"))
+			r := newPresetItemRequest(http.MethodPut, "test-preset", strings.NewReader("invalid JSON format"))
 			w := httptest.NewRecorder()
 			ts.handlePresetItem(w, r)
 			resp := w.Result()
@@ -729,7 +729,7 @@ func TestHandlePresetItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "update operation failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
@@ -766,7 +766,7 @@ func TestHandlePresetItem(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(body), "delete operation failed")
+			assert.Equal(t, msgStoreError+"\n", string(body))
 		})
 	})
 
