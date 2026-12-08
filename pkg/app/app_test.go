@@ -291,3 +291,15 @@ func waitCode(t *testing.T, code <-chan int) int {
 		return -1
 	}
 }
+
+type stubAuth struct{ webserver.Authenticator }
+
+func TestWithAuthenticator(t *testing.T) {
+	a, err := New(context.Background(), newOptions(t))
+	require.NoError(t, err)
+	assert.Empty(t, a.webserverOptions(), "nothing is forwarded unless set")
+
+	a, err = New(context.Background(), newOptions(t), WithAuthenticator(stubAuth{}))
+	require.NoError(t, err)
+	assert.Len(t, a.webserverOptions(), 1)
+}

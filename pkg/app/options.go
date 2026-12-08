@@ -6,6 +6,7 @@ import (
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/webserver"
 )
 
 // Option configures the application before it is run.
@@ -53,5 +54,15 @@ func WithMetrics(fn func(metrics.ReaderWriter) metrics.ReaderWriter) Option {
 func WithSources(fn func(sources.ReaderWriter) sources.ReaderWriter) Option {
 	return func(a *App) {
 		a.wrapSources = fn
+	}
+}
+
+// WithAuthenticator replaces the built-in login and token check of the web
+// server. It is forwarded to webserver.WithAuthenticator.
+//
+// Experimental: the interface may still change.
+func WithAuthenticator(a webserver.Authenticator) Option {
+	return func(app *App) {
+		app.auth = a
 	}
 }

@@ -56,6 +56,21 @@ func (s *WebUIServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Authenticator decides how a user logs in and how a guarded route checks the
+// request. Wrap is also the auth argument of the WithRoutes hook.
+//
+// Experimental: the interface may still change.
+type Authenticator interface {
+	Login(w http.ResponseWriter, r *http.Request) // serves the login route
+	Wrap(h http.HandlerFunc) http.Handler         // guards a route
+}
+
+type defaultAuthenticator struct{ s *WebUIServer }
+
+func (d defaultAuthenticator) Login(w http.ResponseWriter, r *http.Request) { d.s.handleLogin(w, r) }
+
+func (defaultAuthenticator) Wrap(h http.HandlerFunc) http.Handler { return NewEnsureAuth(h) }
+
 type EnsureAuth struct {
 	handler http.HandlerFunc
 }
