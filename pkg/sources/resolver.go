@@ -26,6 +26,11 @@ import (
 	"go.uber.org/zap"
 )
 
+// ResolvedName builds the name of a discovered database: source and parts joined with "_".
+func ResolvedName(source string, parts ...string) string {
+	return strings.Join(append([]string{source}, parts...), "_")
+}
+
 // Resolver discovers the monitored databases behind continuous-monitoring
 // sources (Patroni, Postgres discovery). It owns the last-known-good fallback
 // caches so that a transient DCS/DB outage does not tear down monitoring of
@@ -421,9 +426,9 @@ func (r *Resolver) ResolveDatabasesFromPatroni(source Source) (SourceConns, erro
 		src := *source.Clone()
 		src.ConnStr = patroniMember.ConnURL
 		if !hostConfig.IsScopeSpecified() {
-			src.Name += "_" + patroniMember.Scope
+			src.Name = ResolvedName(src.Name, patroniMember.Scope)
 		}
-		src.Name += "_" + patroniMember.Name
+		src.Name = ResolvedName(src.Name, patroniMember.Name)
 		if dbs, err := r.ResolveDatabasesFromPostgres(src); err == nil {
 			mds = append(mds, dbs...)
 		} else {
@@ -494,7 +499,7 @@ func resolveDatabasesFromPostgres(s Source) (resolvedDbs SourceConns, err error)
 			return nil, err
 		}
 		rdb := NewDbConn(*s.Clone())
-		rdb.Name += "_" + dbname
+		rdb.Name = ResolvedName(rdb.Name, dbname)
 		rdb.SetDatabaseName(dbname)
 		resolvedDbs = append(resolvedDbs, rdb)
 	}

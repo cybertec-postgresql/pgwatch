@@ -1,5 +1,10 @@
 package sources
 
+import "time"
+
+// DefaultRefresh is the default of CmdOpts.Refresh for embedders that skip the flag parser.
+const DefaultRefresh = 120 * time.Second
+
 // SourceOpts specifies the sources related command-line options
 type CmdOpts struct {
 	Sources                      string   `short:"s" long:"sources" mapstructure:"config" description:"Postgres URI, file or folder of YAML files containing info on which DBs to monitor" env:"PW_SOURCES"`

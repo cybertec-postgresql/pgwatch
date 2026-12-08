@@ -98,14 +98,8 @@ func (r *reaper) LoadMetrics() (err error) {
 		}(), "metrics and presets refreshed")
 	// update the monitored sources with real metric definitions from presets
 	for _, md := range r.monitoredSources {
-		var main, standby metrics.MetricIntervals
 		src := md.GetSource()
-		if src.PresetMetrics > "" {
-			main = metricDefs.GetPresetMetrics(src.PresetMetrics)
-		}
-		if src.PresetMetricsStandby > "" {
-			standby = metricDefs.GetPresetMetrics(src.PresetMetricsStandby)
-		}
+		main, standby := src.MetricIntervals(newDefs.PresetDefs)
 		if main != nil || standby != nil {
 			md.SetMetricIntervals(main, standby)
 		}
