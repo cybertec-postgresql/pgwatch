@@ -135,6 +135,10 @@ func TestSyncMetric(t *testing.T) {
 	op = InvalidOp
 	err = pgw.SyncMetric(dbUnique, metricName, op)
 	assert.NoError(t, err, "ignore unknown operation")
+
+	err = pgw.SyncMetric(dbUnique, "", AddOp)
+	assert.NoError(t, err, "source-level add needs no tables")
+	assert.NoError(t, conn.ExpectationsWereMet())
 }
 
 func TestWrite(t *testing.T) {

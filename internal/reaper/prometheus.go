@@ -76,6 +76,9 @@ func (pr *PromReaper) Reap(ctx context.Context) {
 		} else {
 			now := time.Now()
 			for _, env := range envelopes {
+				if ctx.Err() != nil {
+					return
+				}
 				if !scrapeAll {
 					emitInterval := pr.md.GetMetricInterval(env.MetricName)
 					if emitInterval <= 0 {
@@ -88,7 +91,11 @@ func (pr *PromReaper) Reap(ctx context.Context) {
 				env.DBName = pr.md.Name
 				env.CustomTags = pr.md.CustomTags
 				env.SourceKind = string(sources.SourcePrometheus)
-				pr.reaper.measurementCh <- env
+				select {
+				case pr.reaper.measurementCh <- env:
+				case <-ctx.Done():
+					return
+				}
 				pr.lastEmitted[env.MetricName] = now
 			}
 		}
