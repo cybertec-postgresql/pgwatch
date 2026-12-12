@@ -752,7 +752,7 @@
                         "name": "pgwatch-prometheus"
                       },
                       "spec": {
-                        "expr": "topk(10, sum by (object_name, dbname) (metrics_recommendations_index_size_b{dbname=~\"$dbname\", issue_type=\"unused\"}))",
+                        "expr": "topk(10, sum by (object_name, dbname) (pgwatch_recommendations_index_size_b{dbname=~\"$dbname\", issue_type=\"unused\"}))",
                         "legendFormat": "{{dbname}}.{{object_name}} - Unused size"
                       }
                     },
