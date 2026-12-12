@@ -1671,27 +1671,51 @@ metrics:
             Retrieves recommendations for dropping unused, duplicate or invalid indexes in the PostgreSQL database.
             It provides insights into indexes that have not been scanned and are consuming a significant portion of the database size.
             This metric helps administrators optimize database performance by suggesting the removal of unnecessary indexes.
+            Invalid indexes that a concurrent CREATE INDEX or REINDEX is building are skipped while `track_activities` is on.
         sqls:
             14: |-
                 with /* pgwatch_generated */
                 q_database_size as (
                     select pg_database_size(current_database()) as database_size_b
                 ),
-                -- Invalid indexes
+                -- Concurrent builds in this database; empty while track_activities is off
+                q_builds as (
+                    select relid, index_relid
+                    from pg_stat_progress_create_index
+                    where datname = current_database()
+                      and command in ('CREATE INDEX CONCURRENTLY', 'REINDEX CONCURRENTLY')
+                ),
+                -- Broken indexes that no concurrent build works on
                 invalid_indexes as (
                     select
                         'drop_index'::text as reco_topic,
                         'invalid'::text as issue_type,
-                        quote_ident(schemaname)||'.'||quote_ident(indexrelname) as index_full_name,
-                        quote_ident(schemaname)||'.'||quote_ident(relname) as table_full_name,
-                        pg_relation_size(indexrelid) as index_size_b,
+                        quote_ident(s.schemaname)||'.'||quote_ident(s.indexrelname) as index_full_name,
+                        quote_ident(s.schemaname)||'.'||quote_ident(s.relname) as table_full_name,
+                        pg_relation_size(s.indexrelid) as index_size_b,
                         1 as affected_count,
-                        array[indexrelid] as oids,
-                        null::text as index_def
-                    from pg_index
-                    join pg_stat_user_indexes using (indexrelid)
-                    where not indisvalid
-                      and not schemaname like '_timescaledb%'
+                        array[s.indexrelid] as oids,
+                        null::text as index_def,
+                        case
+                            when not i.indislive then 'not_live'
+                            when not i.indisready then 'not_ready'
+                            else 'not_valid'
+                        end as index_state,
+                        coalesce(substring(s.indexrelname::text from '_(ccnew|ccold)[0-9]*$'), '') as reindex_leftover,
+                        case
+                            when i.indisprimary then 'primary_key'
+                            when i.indisexclusion then 'exclusion'
+                            when i.indisunique then 'unique'
+                            else ''
+                        end as constraint_kind
+                    from pg_index i
+                    join pg_stat_user_indexes s on s.indexrelid = i.indexrelid
+                    where not (i.indisvalid and i.indisready and i.indislive)
+                      and not s.schemaname like '_timescaledb%'
+                      and not exists (
+                          select 1 from q_builds b
+                          where b.index_relid = i.indexrelid or b.relid = i.indrelid
+                      )
                 ),
                 -- Unused indexes (at least 0.5% of DB size)
                 unused_indexes as (
@@ -1703,7 +1727,10 @@ metrics:
                         pg_relation_size(indexrelid) as index_size_b,
                         1 as affected_count,
                         array[indexrelid] as oids,
-                        null::text as index_def
+                        null::text as index_def,
+                        '' as index_state,
+                        '' as reindex_leftover,
+                        '' as constraint_kind
                     from pg_stat_user_indexes
                     join pg_index using (indexrelid)
                     cross join q_database_size
@@ -1728,7 +1755,9 @@ metrics:
                             '^CREATE UNIQUE', 'CREATE'
                         ) as normalized_def
                     from pg_stat_user_indexes sui
+                    join pg_index i on i.indexrelid = sui.indexrelid
                     where not sui.schemaname like '_timescaledb%'
+                      and i.indisvalid and i.indisready and i.indislive
                 ),
                 duplicate_groups as (
                     select
@@ -1751,7 +1780,10 @@ metrics:
                         dg.max_size_b as index_size_b,
                         dg.dup_count::int as affected_count,
                         dg.oids,
-                        normalized_def::text as index_def
+                        normalized_def::text as index_def,
+                        '' as index_state,
+                        '' as reindex_leftover,
+                        '' as constraint_kind
                     from duplicate_groups dg
                 ),
                 all_recommendations as (
@@ -1767,6 +1799,9 @@ metrics:
                     issue_type as tag_issue_type,
                     table_full_name as tag_table_full_name,
                     index_full_name as tag_object_name,
+                    index_state as tag_index_state,
+                    reindex_leftover as tag_reindex_leftover,
+                    constraint_kind as tag_constraint_kind,
                     index_size_b,
                     affected_count,
                     oids,
