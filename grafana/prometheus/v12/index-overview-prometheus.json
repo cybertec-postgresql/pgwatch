@@ -450,7 +450,7 @@
         "type": "prometheus",
         "uid": "pgwatch-prometheus"
       },
-      "description": "Invalid indexes that need attention",
+      "description": "Requires `reco_drop_index` metric. Indexes that a concurrent CREATE INDEX or REINDEX is still building are skipped while `track_activities` is on.\n\n- **State**: `not_valid` indexes are still updated on every write but never used by queries; `not_ready` and `not_live` ones are not maintained at all.\n- **REINDEX leftover**: `ccnew` or `ccold` marks a copy left by an interrupted `REINDEX CONCURRENTLY`; the original index is in place, so the leftover can be dropped.\n- **Constraint**: the index belongs to a primary key, unique or exclusion constraint; check it before dropping.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -514,8 +514,8 @@
       "pluginVersion": "12.1.0",
       "targets": [
         {
-          "expr": "sum by (object_name, dbname) (metrics_recommendations_index_size_b{dbname=~\"$dbname\", issue_type=\"invalid\"})",
-          "legendFormat": "{{dbname}}.{{object_name}} - Invalid",
+          "expr": "sum by (object_name, dbname, index_state, reindex_leftover, constraint_kind) (pgwatch_recommendations_index_size_b{dbname=~\"$dbname\", issue_type=\"invalid\"})",
+          "legendFormat": "{{dbname}}.{{object_name}} - {{index_state}} {{reindex_leftover}} {{constraint_kind}}",
           "refId": "A"
         }
       ],
