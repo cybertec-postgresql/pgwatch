@@ -57,6 +57,7 @@ type PrometheusWriter struct {
 
 	ownMetricNames map[string]struct{} // gathered once at startup
 	clashWarned    sync.Map
+	removedSources map[string]struct{}
 }
 
 type promDescMeta struct {
@@ -81,10 +82,11 @@ func NewPrometheusWriter(ctx context.Context, connstr string) (promw *Prometheus
 	ctx = log.WithLogger(ctx, l)
 
 	promw = &PrometheusWriter{
-		ctx:       ctx,
-		logger:    l,
-		Namespace: namespace,
-		Cache:     make(PromMetricCache),
+		ctx:            ctx,
+		logger:         l,
+		Namespace:      namespace,
+		Cache:          make(PromMetricCache),
+		removedSources: make(map[string]struct{}),
 		lastScrapeErrors: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "exporter_last_scrape_errors",
@@ -164,15 +166,20 @@ func (promw *PrometheusWriter) Write(msg metrics.MeasurementEnvelope) error {
 	if len(msg.Data) == 0 {
 		return nil
 	}
+	promw.Lock()
+	defer promw.Unlock()
+	if _, removed := promw.removedSources[msg.DBName]; removed {
+		return nil
+	}
 	if msg.SourceKind == promSourceKind && promw.isOwnMetric(msg.MetricName) {
 		if _, warned := promw.clashWarned.LoadOrStore(msg.DBName, struct{}{}); !warned { // once per source
 			promw.logger.WithField("source", msg.DBName).WithField("metric", msg.MetricName).
 				Warning("dropping scraped families that pgwatch already exposes under the same name")
 		}
-		promw.InitCacheEntry(msg.DBName) // Collect must not report "no dbs configured"
+		promw.initCacheEntry(msg.DBName) // Collect must not report "no dbs configured"
 		return nil
 	}
-	promw.AddCacheEntry(msg.DBName, msg.MetricName, msg)
+	promw.addCacheEntry(msg.DBName, msg.MetricName, msg)
 	return nil
 }
 
@@ -205,20 +212,27 @@ var notSupportedMetrics = map[string]struct{}{
 }
 
 func (promw *PrometheusWriter) AddCacheEntry(dbUnique, metric string, msgArr metrics.MeasurementEnvelope) { // cache structure: [dbUnique][metric]lastly_fetched_data
+	promw.Lock()
+	defer promw.Unlock()
+	promw.addCacheEntry(dbUnique, metric, msgArr)
+}
+
+func (promw *PrometheusWriter) addCacheEntry(dbUnique, metric string, msgArr metrics.MeasurementEnvelope) {
 	if _, ok := notSupportedMetrics[metric]; ok && msgArr.SourceKind != promSourceKind {
 		return // not supported for DB-sourced metrics
 	}
-	promw.Lock()
-	defer promw.Unlock()
-	if _, ok := promw.Cache[dbUnique]; !ok {
-		promw.Cache[dbUnique] = make(map[string]metrics.MeasurementEnvelope)
-	}
+	promw.initCacheEntry(dbUnique)
 	promw.Cache[dbUnique][metric] = msgArr
 }
 
 func (promw *PrometheusWriter) InitCacheEntry(dbUnique string) {
 	promw.Lock()
 	defer promw.Unlock()
+	delete(promw.removedSources, dbUnique)
+	promw.initCacheEntry(dbUnique)
+}
+
+func (promw *PrometheusWriter) initCacheEntry(dbUnique string) {
 	if _, ok := promw.Cache[dbUnique]; !ok {
 		promw.Cache[dbUnique] = make(map[string]metrics.MeasurementEnvelope)
 	}
@@ -229,6 +243,7 @@ func (promw *PrometheusWriter) PurgeCacheEntry(dbUnique, metric string) {
 	defer promw.Unlock()
 	if metric == "" {
 		delete(promw.Cache, dbUnique) // whole host removed from config
+		promw.removedSources[dbUnique] = struct{}{}
 		return
 	}
 	delete(promw.Cache[dbUnique], metric)
