@@ -179,6 +179,13 @@ It reads the configuration from the specified sources and metrics, then begins c
     Admin password.  
     ENV: `$PW_WEBPASSWORD`
 
+- `--web-readiness-max-gather-age=`
+
+    When greater than 0, the `/readiness` endpoint returns HTTP 503 if no measurement has been stored to any sink within this duration (e.g. `15m`). This detects a gatherer that stays alive and keeps answering on its endpoints but has stopped producing fresh metrics. `0` disables the check, which is the default and preserves the previous behavior.  
+    ENV: `$PW_WEBREADINESSMAXGATHERAGE`
+
+    Example: `--web-readiness-max-gather-age=15m`
+
 ### Help Options
 
 - `-h`, `--help`
