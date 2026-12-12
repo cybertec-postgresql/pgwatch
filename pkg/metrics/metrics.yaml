@@ -1749,6 +1749,7 @@ metrics:
                         sui.indexrelid,
                         sui.relid,
                         sui.schemaname,
+                        sui.relname,
                         pg_relation_size(sui.indexrelid) as index_size_b,
                         regexp_replace(
                             regexp_replace(pg_get_indexdef(sui.indexrelid), sui.indexrelname, 'X'),
@@ -1763,12 +1764,13 @@ metrics:
                     select
                         relid,
                         schemaname,
+                        relname,
                         normalized_def,
                         count(*) as dup_count,
                         max(index_size_b) as max_size_b,
                         array_agg(indexrelid order by index_size_b desc)::oid[] as oids
                     from index_defs
-                    group by relid, schemaname, normalized_def
+                    group by relid, schemaname, relname, normalized_def
                     having count(*) > 1
                 ),
                 duplicate_indexes as (
@@ -1776,7 +1778,7 @@ metrics:
                         'drop_index'::text as reco_topic,
                         'duplicate'::text as issue_type,
                         null::text as index_full_name,
-                        quote_ident(schemaname)||'.'||quote_ident(relid::regclass::text) as table_full_name,
+                        quote_ident(schemaname)||'.'||quote_ident(relname) as table_full_name,
                         dg.max_size_b as index_size_b,
                         dg.dup_count::int as affected_count,
                         dg.oids,

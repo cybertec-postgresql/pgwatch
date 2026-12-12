@@ -157,4 +157,9 @@ func TestRecoDropIndexAgainstPostgres(t *testing.T) {
 	// AC-009: collect checks the new tags are empty on every non-invalid row
 	exec(conn, "create table e (a int); create index e_a on e (a); create index e_b on e (a)")
 	require.Equal(t, 2, collect()["duplicate public.e"].affected)
+
+	// the table name of a duplicate group does not depend on search_path
+	exec(conn, `create schema app; create table app."E t" (a int);
+		create index on app."E t" (a); create index on app."E t" (a)`)
+	require.Equal(t, 2, collect()[`duplicate app."E t"`].affected)
 }
