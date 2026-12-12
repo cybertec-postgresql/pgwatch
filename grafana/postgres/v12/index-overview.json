@@ -918,7 +918,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "pgwatch-metrics"
       },
-      "description": "Requires `reco_drop_index` metric.",
+      "description": "Requires `reco_drop_index` metric. Indexes that a concurrent CREATE INDEX or REINDEX is still building are skipped while `track_activities` is on.\n\n- **State**: `not_valid` indexes are still updated on every write but never used by queries; `not_ready` and `not_live` ones are not maintained at all.\n- **REINDEX leftover**: `ccnew` or `ccold` marks a copy left by an interrupted `REINDEX CONCURRENTLY`; the original index is in place, so the leftover can be dropped.\n- **Constraint**: the index belongs to a primary key, unique or exclusion constraint; check it before dropping.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1059,7 +1059,7 @@
           "orderByTime": "ASC",
           "policy": "default",
           "rawQuery": true,
-          "rawSql": "SELECT\n  dbname as \"Source Name\",\n  tag_data->>'table_full_name' as \"Table Name\",\n  tag_data->>'object_name' as \"Index Name\",\n  (data->>'index_size_b')::int8 as \"Index size\"\nFROM\n  recommendations \nWHERE \n  time in (\n    select max(time) \n    from recommendations \n    where $__timeFilter(time) AND dbname in ($dbname) \n      and tag_data->>'reco_topic' = 'drop_index' and tag_data->>'issue_type' = 'invalid' \n    group by dbname\n  )\n  AND dbname IN ($dbname) AND tag_data->>'reco_topic' = 'drop_index' and tag_data->>'issue_type' = 'invalid'\n",
+          "rawSql": "SELECT\n  dbname as \"Source Name\",\n  tag_data->>'table_full_name' as \"Table Name\",\n  tag_data->>'object_name' as \"Index Name\",\n  (data->>'index_size_b')::int8 as \"Index size\",\n  tag_data->>'index_state' as \"State\",\n  tag_data->>'reindex_leftover' as \"REINDEX leftover\",\n  tag_data->>'constraint_kind' as \"Constraint\"\nFROM\n  recommendations \nWHERE \n  time in (\n    select max(time) \n    from recommendations \n    where $__timeFilter(time) AND dbname in ($dbname) \n      and tag_data->>'reco_topic' = 'drop_index' and tag_data->>'issue_type' = 'invalid' \n    group by dbname\n  )\n  AND dbname IN ($dbname) AND tag_data->>'reco_topic' = 'drop_index' and tag_data->>'issue_type' = 'invalid'\n",
           "refId": "A",
           "resultFormat": "table",
           "select": [
