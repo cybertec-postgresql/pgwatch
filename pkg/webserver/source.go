@@ -1,7 +1,7 @@
 package webserver
 
 import (
-	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
@@ -11,37 +11,25 @@ import (
 )
 
 func (s *WebUIServer) handleSources(w http.ResponseWriter, r *http.Request) {
-	var (
-		err    error
-		status = http.StatusInternalServerError
-		params []byte
-		res    string
-	)
-
-	defer func() {
-		if err != nil {
-			http.Error(w, err.Error(), status)
-		}
-	}()
-
 	switch r.Method {
 	case http.MethodGet:
 		// return monitored databases
-		if res, err = s.GetSources(); err != nil {
+		res, err := s.GetSources()
+		if err != nil {
+			s.writeError(w, r, err)
 			return
 		}
-		_, err = w.Write([]byte(res))
+		_, _ = w.Write([]byte(res))
 
 	case http.MethodPost:
 		// add new monitored database (REST-compliant: POST for creation only)
-		if params, err = io.ReadAll(r.Body); err != nil {
+		params, err := io.ReadAll(r.Body)
+		if err != nil {
+			s.writeError(w, r, fmt.Errorf("%w: %w", errInvalidBody, err))
 			return
 		}
-		err = s.CreateSource(params)
-		if err != nil {
-			if errors.Is(err, sources.ErrSourceExists) {
-				status = http.StatusConflict
-			}
+		if err = s.CreateSource(params); err != nil {
+			s.writeError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -75,9 +63,8 @@ func (s *WebUIServer) DeleteSource(database string) error {
 // UpdateSource updates the configured source information
 func (s *WebUIServer) UpdateSource(params []byte) error {
 	var md sources.Source
-	err := jsoniter.ConfigFastest.Unmarshal(params, &md)
-	if err != nil {
-		return err
+	if err := jsoniter.ConfigFastest.Unmarshal(params, &md); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidJSON, err)
 	}
 	return s.sourcesReaderWriter.UpdateSource(md)
 }
@@ -85,9 +72,8 @@ func (s *WebUIServer) UpdateSource(params []byte) error {
 // CreateSource creates a new source (for REST collection endpoint)
 func (s *WebUIServer) CreateSource(params []byte) error {
 	var md sources.Source
-	err := jsoniter.ConfigFastest.Unmarshal(params, &md)
-	if err != nil {
-		return err
+	if err := jsoniter.ConfigFastest.Unmarshal(params, &md); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidJSON, err)
 	}
 	return s.sourcesReaderWriter.CreateSource(md)
 }
@@ -103,11 +89,11 @@ func (s *WebUIServer) handleSourceItem(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		s.getSourceByName(w, name)
+		s.getSourceByName(w, r, name)
 	case http.MethodPut:
 		s.updateSourceByName(w, r, name)
 	case http.MethodDelete:
-		s.deleteSourceByName(w, name)
+		s.deleteSourceByName(w, r, name)
 	case http.MethodOptions:
 		w.Header().Set("Allow", "GET, PUT, DELETE, OPTIONS")
 		w.WriteHeader(http.StatusOK)
@@ -118,20 +104,10 @@ func (s *WebUIServer) handleSourceItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // getSourceByName returns a specific source by name
-func (s *WebUIServer) getSourceByName(w http.ResponseWriter, name string) {
-	var (
-		err    error
-		status = http.StatusInternalServerError
-		srcs   sources.Sources
-	)
-
-	defer func() {
-		if err != nil {
-			http.Error(w, err.Error(), status)
-		}
-	}()
-
-	if srcs, err = s.sourcesReaderWriter.GetSources(); err != nil {
+func (s *WebUIServer) getSourceByName(w http.ResponseWriter, r *http.Request, name string) {
+	srcs, err := s.sourcesReaderWriter.GetSources()
+	if err != nil {
+		s.writeError(w, r, err)
 		return
 	}
 
@@ -139,26 +115,25 @@ func (s *WebUIServer) getSourceByName(w http.ResponseWriter, name string) {
 		if src.Name == name {
 			b, _ := jsoniter.ConfigFastest.Marshal(src)
 			w.Header().Set("Content-Type", "application/json")
-			_, err = w.Write(b)
+			_, _ = w.Write(b)
 			return
 		}
 	}
 
-	err = sources.ErrSourceNotFound
-	status = http.StatusNotFound
+	s.writeError(w, r, sources.ErrSourceNotFound)
 }
 
 // updateSourceByName updates an existing source using PUT semantics
 func (s *WebUIServer) updateSourceByName(w http.ResponseWriter, r *http.Request, name string) {
 	params, err := io.ReadAll(r.Body)
 	if err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		s.writeError(w, r, fmt.Errorf("%w: %w", errInvalidBody, err))
 		return
 	}
 
 	var md sources.Source
 	if err := jsoniter.ConfigFastest.Unmarshal(params, &md); err != nil {
-		http.Error(w, "invalid JSON format", http.StatusBadRequest)
+		s.writeError(w, r, fmt.Errorf("%w: %w", errInvalidJSON, err))
 		return
 	}
 
@@ -169,7 +144,7 @@ func (s *WebUIServer) updateSourceByName(w http.ResponseWriter, r *http.Request,
 	}
 
 	if err := s.sourcesReaderWriter.UpdateSource(md); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.writeError(w, r, err)
 		return
 	}
 
@@ -177,9 +152,9 @@ func (s *WebUIServer) updateSourceByName(w http.ResponseWriter, r *http.Request,
 }
 
 // deleteSourceByName deletes a source by name
-func (s *WebUIServer) deleteSourceByName(w http.ResponseWriter, name string) {
+func (s *WebUIServer) deleteSourceByName(w http.ResponseWriter, r *http.Request, name string) {
 	if err := s.sourcesReaderWriter.DeleteSource(name); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.writeError(w, r, err)
 		return
 	}
 

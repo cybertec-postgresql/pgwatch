@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -41,6 +42,7 @@ var (
 	ErrInvalidPreset  = errors.New("invalid preset")
 	ErrMetricExists   = errors.New("metric already exists")
 	ErrPresetExists   = errors.New("preset already exists")
+	ErrPresetInUse    = errors.New("preset is used by a source")
 )
 
 // make sure *dbMetricReaderWriter implements the Migrator interface
@@ -152,6 +154,10 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 
 func (dmrw *dbMetricReaderWriter) DeletePreset(presetName string) error {
 	_, err := dmrw.configDb.Exec(dmrw.ctx, `DELETE FROM pgwatch.preset WHERE name = $1`, presetName)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.SQLState() == "23503" {
+		return fmt.Errorf("%w: %w", ErrPresetInUse, err)
+	}
 	return err
 }
 

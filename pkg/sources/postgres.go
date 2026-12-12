@@ -6,6 +6,7 @@ package sources
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/db"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
@@ -101,7 +102,7 @@ on conflict (name) do update set
 		md.ConnStr, m(md.Metrics), m(md.MetricsStandby), md.PresetMetrics, md.PresetMetricsStandby,
 		md.IncludePattern, md.ExcludePattern, m(md.CustomTags),
 		md.OnlyIfMaster, md.IsEnabled)
-	return err
+	return translateSourceError(err, md)
 }
 
 func (r *dbSourcesReaderWriter) createSource(conn db.PgxIface, md Source) (err error) {
@@ -132,6 +133,43 @@ values
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.SQLState() == "23505" {
 			return ErrSourceExists
+		}
+	}
+	return translateSourceError(err, md)
+}
+
+// translateSourceError turns a check or foreign key violation on pgwatch.source
+// into a ValidationError naming the field. Any other error is returned as is.
+func translateSourceError(err error, md Source) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err
+	}
+	newErr := func(field, msg string) error {
+		return &ValidationError{Field: field, Message: msg, Err: err}
+	}
+	switch pgErr.SQLState() {
+	case "23514": // check_violation
+		switch pgErr.ConstraintName {
+		case "source_group_check":
+			return newErr("Group", `group must match \w+`)
+		case "source_dbtype_check":
+			kinds := make([]string, len(Kinds))
+			for i, k := range Kinds {
+				kinds[i] = string(k)
+			}
+			return newErr("Kind", "kind must be one of "+strings.Join(kinds, ", "))
+		case "preset_or_custom_config":
+			return newErr("PresetMetrics", "set exactly one of PresetMetrics or Metrics")
+		case "preset_or_custom_config_standby":
+			return newErr("PresetMetricsStandby", "set at most one of PresetMetricsStandby or MetricsStandby")
+		}
+	case "23503": // foreign_key_violation
+		switch pgErr.ConstraintName {
+		case "source_preset_config_fkey":
+			return newErr("PresetMetrics", "unknown preset "+md.PresetMetrics)
+		case "source_preset_config_standby_fkey":
+			return newErr("PresetMetricsStandby", "unknown preset "+md.PresetMetricsStandby)
 		}
 	}
 	return err
