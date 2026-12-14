@@ -20,6 +20,7 @@ import (
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/db"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/log"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/mcp"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
@@ -43,6 +44,8 @@ type WebUIServer struct {
 	metricsReaderWriter metrics.ReaderWriter
 	sourcesReaderWriter sources.ReaderWriter
 	readyChecker        Readier
+	mcpReader           mcp.Reader
+	mcpTools            []mcp.Tool
 }
 
 func Init(ctx context.Context, opts CmdOpts, mrw metrics.ReaderWriter, srw sources.ReaderWriter,
@@ -97,6 +100,11 @@ func Init(ctx context.Context, opts CmdOpts, mrw metrics.ReaderWriter, srw sourc
 	mux.HandleFunc("POST "+s.basePath+"login", auth.Login)
 	mux.HandleFunc(s.basePath+"liveness", s.handleLiveness)
 	mux.HandleFunc(s.basePath+"readiness", s.handleReadiness)
+	mcpHandler, err := s.mcpHandler()
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle(s.basePath+"mcp", mcpHandler) // own token, not the JWT
 
 	// Extension routes are registered on their own mux so that a pattern
 	// clashing with a built-in one neither panics nor takes over.
@@ -126,6 +134,32 @@ func Init(ctx context.Context, opts CmdOpts, mrw metrics.ReaderWriter, srw sourc
 	go func() { panic(s.Serve(ln)) }()
 
 	return s, nil
+}
+
+// mcpHandler returns the handler of the MCP route, which answers 404 unless
+// both a token and a reader are set.
+func (s *WebUIServer) mcpHandler() (http.Handler, error) {
+	if s.WebMCPTokenFile == "" {
+		return http.NotFoundHandler(), nil
+	}
+	b, err := os.ReadFile(s.WebMCPTokenFile)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read --web-mcp-token-file: %w", err)
+	}
+	token := strings.TrimSpace(string(b))
+	switch {
+	case token == "":
+		s.Warning("MCP endpoint is off: the token file is empty")
+		return http.NotFoundHandler(), nil
+	case s.mcpReader == nil:
+		s.Warning("MCP endpoint is off: it needs a PostgreSQL sink")
+		return http.NotFoundHandler(), nil
+	}
+	return mcp.New(mcp.Config{
+		Token:  token,
+		Tools:  append(mcp.BaseTools(s.mcpReader), s.mcpTools...),
+		Logger: s.WithField("component", "mcp"),
+	})
 }
 
 // normalizeBasePath strips leading and trailing slashes from the base path, so

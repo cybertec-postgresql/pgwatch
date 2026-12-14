@@ -84,6 +84,7 @@ nav:
     - Enable Log Parsing: howto/enable_log_parsing.md
     - Monitor PgBouncer: howto/monitor_pgbouncer.md
     - Expose Metrics for Prometheus Scraping: howto/enable_prometheus_scrape.md
+    - Connect a Coding Agent: howto/connect_coding_agent.md
   - Reference:
     - CLI & Environment Variables: reference/cli_env.md
     - REST API: reference/rest.md

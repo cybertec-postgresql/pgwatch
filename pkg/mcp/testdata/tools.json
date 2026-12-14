@@ -1,0 +1,423 @@
+[
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Lists, per source, the metrics stored for it: name, newest (time of its last measurement), its numeric columns each marked counter or gauge, and its tag keys. Narrow it with sources; without sources it answers for every source of list_sources.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "description": "source names as list_sources gives them",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_metrics",
+    "outputSchema": {
+      "properties": {
+        "sources": {
+          "items": {
+            "properties": {
+              "metrics": {
+                "items": {
+                  "properties": {
+                    "columns": {
+                      "items": {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "counter",
+                              "gauge"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "kind"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "newest": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tag_keys": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "newest",
+                    "columns",
+                    "tag_keys"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "metrics"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Lists the monitored PostgreSQL sources: those configured in pgwatch and those found in the measurements store. Per source: configured, monitored (gathered right now), has_data and newest, the time of its last measurement in the last 24 hours (null when silent for longer). Takes no arguments.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "name": "list_sources",
+    "outputSchema": {
+      "properties": {
+        "sources": {
+          "items": {
+            "properties": {
+              "configured": {
+                "type": "boolean"
+              },
+              "has_data": {
+                "type": "boolean"
+              },
+              "monitored": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "newest": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "configured",
+              "monitored",
+              "has_data",
+              "newest"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sources"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Reads measurements of up to 10 sources and 4 metrics (up to 6 columns each) between from and to, on a grid of at most 60 buckets. Answers one block per source and metric, in the order asked. A counter column comes back as a rate per second (a reset adds nothing), a gauge column as average and maximum. Each block holds up to 20 series, one per tag set, ordered by the first column, descending; one call holds up to 40 series, later blocks are cut first. Narrow a block with exact tags. Tag values are cut at 64 characters; tag_text gives the full text. Every block carries newest.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "RFC 3339 start",
+          "format": "date-time",
+          "type": "string"
+        },
+        "metrics": {
+          "description": "metrics, answered in this order within each source",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "columns": {
+                "description": "numeric columns as list_metrics gives them; the first orders the series",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              },
+              "metric": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "tags": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "exact tag values a series must have",
+                "type": "object"
+              }
+            },
+            "required": [
+              "metric",
+              "columns"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        "sources": {
+          "description": "source names, answered in this order",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "to": {
+          "description": "RFC 3339 end, 1 minute to 16 days after from",
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sources",
+        "metrics",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "name": "series",
+    "outputSchema": {
+      "properties": {
+        "blocks": {
+          "items": {
+            "properties": {
+              "bucket_seconds": {
+                "type": "integer"
+              },
+              "metric": {
+                "type": "string"
+              },
+              "newest": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series": {
+                "items": {
+                  "properties": {
+                    "columns": {
+                      "items": {
+                        "properties": {
+                          "avg": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "kind": {
+                            "enum": [
+                              "counter",
+                              "gauge"
+                            ]
+                          },
+                          "max": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "rate": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "kind"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "tags": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "tags",
+                    "columns"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "series_total": {
+                "type": "integer"
+              },
+              "source": {
+                "type": "string"
+              },
+              "times": {
+                "description": "bucket start times",
+                "items": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "metric",
+              "bucket_seconds",
+              "times",
+              "series",
+              "series_total",
+              "truncated",
+              "newest"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "from": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "to": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "blocks"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Returns the full text of a tag value that series cut at 64 characters, such as a query text: the newest value of the last 24 hours of that source, metric and tag whose cut form equals value. The text is capped at 4 KB.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tag": {
+          "description": "tag key",
+          "minLength": 1,
+          "type": "string"
+        },
+        "value": {
+          "description": "the cut value as series showed it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "metric",
+        "tag",
+        "value"
+      ],
+      "type": "object"
+    },
+    "name": "tag_text",
+    "outputSchema": {
+      "properties": {
+        "newest": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "newest"
+      ],
+      "type": "object"
+    }
+  }
+]
