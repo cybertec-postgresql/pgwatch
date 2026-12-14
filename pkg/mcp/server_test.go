@@ -48,7 +48,7 @@ func (f *fakeReader) Series(ctx context.Context, q SeriesQuery) (*SeriesAnswer, 
 }
 
 func (f *fakeReader) TagText(context.Context, TagTextQuery) (*TagTextAnswer, error) {
-	return &TagTextAnswer{Text: "full"}, nil
+	return &TagTextAnswer{Text: "full", Time: time.Now()}, nil
 }
 
 func newTestServer(t *testing.T, r Reader, extra ...Tool) *httptest.Server {
@@ -305,7 +305,9 @@ func TestNewRejectsIncompleteTool(t *testing.T) {
 func TestCutTag(t *testing.T) {
 	assert.Equal(t, "ab", CutTag("a\x00\nb\u0085"))
 	long := strings.Repeat("ä", 200)
-	assert.Equal(t, strings.Repeat("ä", MaxTagRunes), CutTag(long))
+	assert.Equal(t, strings.Repeat("ä", MaxTagRunes-1)+"…", CutTag(long))
+	exact := strings.Repeat("a", MaxTagRunes)
+	assert.Equal(t, exact, CutTag(exact))
 }
 
 func TestGrid(t *testing.T) {
@@ -354,4 +356,13 @@ func TestLogLine(t *testing.T) { // REQ-202
 	s, _ := e.String()
 	assert.NotContains(t, s, "SELECT secret")
 	assert.NotContains(t, s, "full")
+}
+
+func TestDescriptionsMatchSpec(t *testing.T) { // spec 4.2: descriptions are part of the contract
+	spec, err := os.ReadFile("../../spec/design-mcp-server.md")
+	require.NoError(t, err)
+	for _, tool := range BaseTools(&fakeReader{}) {
+		block := "`" + tool.Name + "`:\n\n```text\n" + tool.Description + "\n```"
+		assert.Contains(t, strings.ReplaceAll(string(spec), "\r\n", "\n"), block, tool.Name)
+	}
 }

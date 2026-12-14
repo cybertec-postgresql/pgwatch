@@ -1,6 +1,6 @@
 ---
 title: "A read-only MCP server for coding agents"
-version: 1.1
+version: 1.2
 date_created: 2026-12-14
 date_updated: 2026-12-14
 owner: pgwatch maintainers
@@ -104,12 +104,14 @@ and measurements.
   source silent for longer has a null `newest`.
 - **REQ-102**: `list_metrics` takes an optional `sources`, a list of source names, and answers
   per source with the metrics the sink holds for it: name, `newest`, the numeric columns of the
-  newest sample each marked `counter` or `gauge`, and the tag keys. Without `sources` it answers
+  newest sample each marked `counter` or `gauge`, and the tag keys. The newest sample is looked
+  up over the last 24 hours; a metric silent for longer has a null `newest` and no columns. One
+  read per metric serves every requested source, so the cost does not grow with the sources. Without `sources` it answers
   for every source of `list_sources`. An unknown or repeated source answers
   `invalid_parameter`.
 - **REQ-103**: `series` takes `sources` (1 to 10), `metrics` (1 to 4, each a metric name with
-  `columns`, 1 to 6, and optional exact-match `tags`), `from` and `to` (at least one minute and
-  at most 16 days apart). It answers one block per source and metric, sources in the order
+  `columns`, 1 to 6, and optional exact-match `tags`), `from` and `to` (RFC 3339, `to`
+  exclusive, at least one minute and at most 16 days apart). It answers one block per source and metric, sources in the order
   asked, metrics in the order asked within each source. A repeated source or metric answers
   `invalid_parameter`.
 - **REQ-104**: A block has at most 60 buckets of a whole number of seconds and at most 20
@@ -120,9 +122,10 @@ and measurements.
 - **REQ-105**: One `series` call returns at most 40 series in total; later blocks are cut
   first and marked `truncated`. A source or metric the sink does not hold gives an empty block
   with a null `newest`, not an error.
-- **REQ-106**: A tag value in any answer is cut at 64 characters, control characters removed.
-  `tag_text` takes `source`, `metric`, `tag` and a cut `value` as `series` showed it, and
-  returns the full text of the newest matching value of the last 24 hours, capped at 4 KB.
+- **REQ-106**: A tag value in any answer has its control characters removed; one longer than
+  64 characters is cut to 64 ending in `…`. `tag_text` takes `source`, `metric`, `tag` and a
+  `value` as `series` showed it, and returns the full text of the newest matching value of the
+  last 24 hours, capped at 4 KB, with the fields of section 4.2.
 - **REQ-107**: Every measurement answer carries `newest`, so that an empty or old answer is
   never read as health.
 - **REQ-108**: `tools/list` is fixed and committed; every tool declares an input and an output
@@ -144,8 +147,9 @@ and measurements.
 
 - **SEC-001**: Every read uses fixed SQL with bound parameters. A metric name is checked
   against the metric tables of the sink and quoted as an identifier.
-- **SEC-002**: Reads run in read-only transactions on the sink's pool, with a statement timeout
-  no longer than the call deadline.
+- **SEC-002**: Reads run in read-only transactions on the sink's pool, so with the sink's
+  credentials, with a statement timeout no longer than the call deadline. They hold at most four
+  of the pool's connections at once, beside the writer.
 - **SEC-003**: The documentation says that tag values, query text among them, reach the agent's
   model provider, and that the token gives read access to every source.
 
@@ -202,7 +206,38 @@ func WithMCPTools(tools ...mcp.Tool) Option          // embedder tools, served a
 | `list_sources` | none | `sources`: name, `configured`, `monitored`, `has_data`, `newest` |
 | `list_metrics` | optional `sources` | `sources`: per source, `metrics`: name, `newest`, `columns` (name, `counter` or `gauge`), `tag_keys` |
 | `series` | `sources`, `metrics` (each `metric`, `columns`, optional `tags`), `from`, `to` | `from`, `to`, `blocks`: per source and metric `bucket_seconds`, `times`, `series` (tags, per column kind and values), `series_total`, `truncated`, `newest` |
-| `tag_text` | `source`, `metric`, `tag`, `value` | `text`, `newest` |
+| `tag_text` | `source`, `metric`, `tag`, `value` | `source`, `metric`, `tag`, `text`, `bytes` (length of the stored value), `truncated` (the value is over 4 KB and `text` holds its start), `time` (of the measurement read), `newest`; all present |
+
+#### Tool descriptions
+
+The descriptions below are part of the contract: the comparison of the introduction was run
+with them as written, and several of their hints are what cut the tool calls (call
+`list_sources` first, ask for every source and metric at once, a stale `newest` is not health).
+`tools/list` serves them word for word; change them only with a new comparison.
+
+`list_sources`:
+
+```text
+Lists every PostgreSQL source pgwatch knows: the configured ones and the names found in the measurement store. Call it first to pick a source name. configured: in the configuration; monitored: being measured now; has_data: the store holds measurements of it; newest: the time of its last stored measurement. A newest far behind now means the source went silent; that is not health.
+```
+
+`list_metrics`:
+
+```text
+Lists the metrics the store holds, per source: per metric the time of its newest measurement, its numeric columns, each a counter or a gauge, and its tag keys. Pass sources to ask for some sources in one call; leave it out to get every source list_sources names. Call it before series to choose metrics and their columns. series returns counters as rates per second, never as raw totals.
+```
+
+`series`:
+
+```text
+Reads metrics of sources over one time range you give: up to 10 sources and up to 4 metrics in one call, one block per source and metric, so ask for every source and metric you want to compare at once. A block has at most 60 equal buckets and at most 20 series, one series per distinct set of tag values; a metric's tags keeps only the series whose tags equal the values given. The blocks of one call hold at most 40 series together; later blocks are cut first. A counter column comes back as a rate per second (a reset adds nothing; null in a bucket with no samples), a gauge column as average and maximum. from and to are RFC 3339 times, to exclusive, 1 minute to 16 days apart; to compare two periods, call it once per period. newest is the time of the last stored measurement of the block's source and metric: when it is null or far behind now the source is silent, and its last values are not its current state. Tag values longer than 64 characters end in …; tag_text returns the full text of one.
+```
+
+`tag_text`:
+
+```text
+Returns the full text of one tag value that series showed cut (ending in …), for example a statement's query text, capped at 4 KB. Pass source, metric, the tag key and the value exactly as series showed it; one value per call. The text is the newest stored one that matches.
+```
 
 ### 4.3 Server instructions
 
@@ -237,7 +272,9 @@ only reads; nothing here changes a monitored database.
 - **AC-007**: Given four calls held open at once, when a fifth arrives, then it answers `busy`;
   given a read slower than the deadline, then the call answers `timeout`.
 - **AC-008**: Given a tag value of 200 characters, when `series` returns it, then it is cut at
-  64, and `tag_text` returns the full value.
+  64 ending in `…`, and `tag_text` returns the full value with `truncated` false.
+- **AC-009**: Given 60 sources and 6 metrics, when `list_metrics` answers for 2 sources and for
+  all of them, then both send the same number of queries to the sink.
 
 ---
 
@@ -269,7 +306,7 @@ half.
 
 ### What the comparison did not cover
 
-It served the sources found in the sink only, so the `configured` and `monitored` flags of
+The tool descriptions it used are those of section 4.2, word for word. It served the sources found in the sink only, so the `configured` and `monitored` flags of
 `list_sources` were not exercised. It used the built-in metric definitions for the `gauges`
 list. Its tool descriptions and the instructions of section 4.3 were part of what was tested;
 changing them changes what the result supports.

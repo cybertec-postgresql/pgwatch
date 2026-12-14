@@ -18,27 +18,34 @@ measurement result carries newest, the time of the last stored measurement: when
 old, the source has gone silent, and its last values are not its current state. Every tool
 only reads; nothing here changes a monitored database.`
 
+// The tool descriptions were tested as written, together with Instructions.
+const (
+	descListSources = `Lists every PostgreSQL source pgwatch knows: the configured ones and the names found in the measurement store. Call it first to pick a source name. configured: in the configuration; monitored: being measured now; has_data: the store holds measurements of it; newest: the time of its last stored measurement. A newest far behind now means the source went silent; that is not health.`
+
+	descListMetrics = `Lists the metrics the store holds, per source: per metric the time of its newest measurement, its numeric columns, each a counter or a gauge, and its tag keys. Pass sources to ask for some sources in one call; leave it out to get every source list_sources names. Call it before series to choose metrics and their columns. series returns counters as rates per second, never as raw totals.`
+
+	descSeries = `Reads metrics of sources over one time range you give: up to 10 sources and up to 4 metrics in one call, one block per source and metric, so ask for every source and metric you want to compare at once. A block has at most 60 equal buckets and at most 20 series, one series per distinct set of tag values; a metric's tags keeps only the series whose tags equal the values given. The blocks of one call hold at most 40 series together; later blocks are cut first. A counter column comes back as a rate per second (a reset adds nothing; null in a bucket with no samples), a gauge column as average and maximum. from and to are RFC 3339 times, to exclusive, 1 minute to 16 days apart; to compare two periods, call it once per period. newest is the time of the last stored measurement of the block's source and metric: when it is null or far behind now the source is silent, and its last values are not its current state. Tag values longer than 64 characters end in …; tag_text returns the full text of one.`
+
+	descTagText = `Returns the full text of one tag value that series showed cut (ending in …), for example a statement's query text, capped at 4 KB. Pass source, metric, the tag key and the value exactly as series showed it; one value per call. The text is the newest stored one that matches.`
+)
+
 // BaseTools returns list_sources, list_metrics, series and tag_text over r.
 func BaseTools(r Reader) []Tool {
 	return []Tool{
 		{
-			Name: "list_sources",
-			Description: "Lists the monitored PostgreSQL sources: those configured in pgwatch and those found in the " +
-				"measurements store. Per source: configured, monitored (gathered right now), has_data and newest, the " +
-				"time of its last measurement in the last 24 hours (null when silent for longer). Takes no arguments.",
-			Input:  mustSchema(`{"type":"object","properties":{},"additionalProperties":false}`),
-			Output: mustSchema(sourcesOutput),
+			Name:        "list_sources",
+			Description: descListSources,
+			Input:       mustSchema(`{"type":"object","properties":{},"additionalProperties":false}`),
+			Output:      mustSchema(sourcesOutput),
 			Call: func(ctx context.Context, _ json.RawMessage) (any, error) {
 				return r.ListSources(ctx)
 			},
 		},
 		{
-			Name: "list_metrics",
-			Description: "Lists, per source, the metrics stored for it: name, newest (time of its last measurement), " +
-				"its numeric columns each marked counter or gauge, and its tag keys. Narrow it with sources; " +
-				"without sources it answers for every source of list_sources.",
-			Input:  mustSchema(listMetricsInput),
-			Output: mustSchema(metricsOutput),
+			Name:        "list_metrics",
+			Description: descListMetrics,
+			Input:       mustSchema(listMetricsInput),
+			Output:      mustSchema(metricsOutput),
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 				var a struct {
 					Sources []string `json:"sources"`
@@ -53,15 +60,10 @@ func BaseTools(r Reader) []Tool {
 			},
 		},
 		{
-			Name: "series",
-			Description: "Reads measurements of up to 10 sources and 4 metrics (up to 6 columns each) between from and " +
-				"to, on a grid of at most 60 buckets. Answers one block per source and metric, in the order asked. " +
-				"A counter column comes back as a rate per second (a reset adds nothing), a gauge column as average " +
-				"and maximum. Each block holds up to 20 series, one per tag set, ordered by the first column, " +
-				"descending; one call holds up to 40 series, later blocks are cut first. Narrow a block with exact " +
-				"tags. Tag values are cut at 64 characters; tag_text gives the full text. Every block carries newest.",
-			Input:  mustSchema(seriesInput),
-			Output: mustSchema(seriesOutput),
+			Name:        "series",
+			Description: descSeries,
+			Input:       mustSchema(seriesInput),
+			Output:      mustSchema(seriesOutput),
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 				q, err := parseSeries(args)
 				if err != nil {
@@ -71,12 +73,10 @@ func BaseTools(r Reader) []Tool {
 			},
 		},
 		{
-			Name: "tag_text",
-			Description: "Returns the full text of a tag value that series cut at 64 characters, such as a query text: " +
-				"the newest value of the last 24 hours of that source, metric and tag whose cut form equals value. " +
-				"The text is capped at 4 KB.",
-			Input:  mustSchema(tagTextInput),
-			Output: mustSchema(tagTextOutput),
+			Name:        "tag_text",
+			Description: descTagText,
+			Input:       mustSchema(tagTextInput),
+			Output:      mustSchema(tagTextOutput),
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 				var q TagTextQuery
 				if err := json.Unmarshal(args, &q); err != nil {
@@ -159,7 +159,7 @@ const (
 		"source":{"type":"string","minLength":1},
 		"metric":{"type":"string","minLength":1},
 		"tag":{"type":"string","minLength":1,"description":"tag key"},
-		"value":{"type":"string","description":"the cut value as series showed it"}
+		"value":{"type":"string","description":"the value exactly as series showed it"}
 	},"additionalProperties":false}`
 
 	sourcesOutput = `{"type":"object","required":["sources"],"properties":{
@@ -188,6 +188,10 @@ const (
 					"rate":` + values + `,"avg":` + values + `,"max":` + values + `}}}}}},
 			"series_total":{"type":"integer"},"truncated":{"type":"boolean"},` + newest + `}}}}}`
 
-	tagTextOutput = `{"type":"object","required":["text","newest"],"properties":{
-		"text":{"type":"string"},` + newest + `}}`
+	tagTextOutput = `{"type":"object","required":["source","metric","tag","text","bytes","truncated","time","newest"],"properties":{
+		"source":{"type":"string"},"metric":{"type":"string"},"tag":{"type":"string"},
+		"text":{"type":"string"},
+		"bytes":{"type":"integer","description":"length of the stored value in bytes"},
+		"truncated":{"type":"boolean","description":"the value is longer than 4 KB and text holds its start"},
+		"time":{"type":"string","format":"date-time","description":"time of the measurement the text was read from"},` + newest + `}}`
 )

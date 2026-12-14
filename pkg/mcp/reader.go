@@ -105,8 +105,14 @@ type (
 	}
 
 	TagTextAnswer struct {
-		Text   string     `json:"text"`
-		Newest *time.Time `json:"newest"`
+		Source    string     `json:"source"`
+		Metric    string     `json:"metric"`
+		Tag       string     `json:"tag"`
+		Text      string     `json:"text"`
+		Bytes     int        `json:"bytes"`     // length of the stored value
+		Truncated bool       `json:"truncated"` // Text holds the first MaxTagTextBytes
+		Time      time.Time  `json:"time"`      // of the measurement Text was read from
+		Newest    *time.Time `json:"newest"`
 	}
 )
 
@@ -132,7 +138,11 @@ const (
 	statementTimeoutMs = 8000
 )
 
-// CutTag removes control characters from v and cuts it at MaxTagRunes.
+// CutMark ends a tag value that CutTag has cut.
+const CutMark = "…"
+
+// CutTag removes control characters from v and, when it is longer than
+// MaxTagRunes, cuts it to MaxTagRunes characters ending in CutMark.
 func CutTag(v string) string {
 	v = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -141,7 +151,7 @@ func CutTag(v string) string {
 		return r
 	}, v)
 	if r := []rune(v); len(r) > MaxTagRunes {
-		return string(r[:MaxTagRunes])
+		return string(r[:MaxTagRunes-1]) + CutMark
 	}
 	return v
 }

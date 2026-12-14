@@ -13,7 +13,7 @@ The agent gets four tools:
 | `list_sources` | configured, monitored and stored sources, with the time of their newest measurement |
 | `list_metrics` | the metrics stored per source, their numeric columns marked `counter` or `gauge`, and their tag keys |
 | `series` | up to 10 sources and 4 metrics over a time range, counters as rates per second, gauges as average and maximum |
-| `tag_text` | the full text of a tag value that `series` cut at 64 characters, such as a query text |
+| `tag_text` | the full text of a tag value that `series` cut at 64 characters (ending in `…`), such as a query text |
 
 Every tool only reads. None runs SQL of the agent's choosing.
 
@@ -73,6 +73,8 @@ To replace the token, write a new one into the file and restart pgwatch.
     your applications. Give the token only to agents you would let read the measurements
     database.
 
+- Reads use the sink's credentials, inside read-only transactions, and hold at most four of the
+  sink's connections beside the writer. Give the sink user no more rights than the writer needs.
 - No connection string, password or other part of the configuration beyond source names is
   returned.
 - The web login token is not accepted on this endpoint, and the MCP token opens no other route.

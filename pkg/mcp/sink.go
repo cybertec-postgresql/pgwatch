@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -24,7 +25,11 @@ type SinkReader struct {
 	metrics   metrics.Reader
 	sources   sources.Reader
 	monitored func() []string
+	conns     chan struct{} // caps the sink connections the reads hold
 }
+
+// MaxConns is the most sink connections the reads of one SinkReader hold.
+const MaxConns = 4
 
 var _ Reader = (*SinkReader)(nil)
 
@@ -32,7 +37,7 @@ var _ Reader = (*SinkReader)(nil)
 // gauges lists, sources the configured sources and monitored the names of the
 // sources gathered right now; any of them may be nil.
 func NewSinkReader(pool db.PgxPoolIface, m metrics.Reader, s sources.Reader, monitored func() []string) *SinkReader {
-	return &SinkReader{pool: pool, metrics: m, sources: s, monitored: monitored}
+	return &SinkReader{pool: pool, metrics: m, sources: s, monitored: monitored, conns: make(chan struct{}, MaxConns)}
 }
 
 const (
@@ -42,10 +47,16 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
 
 	sqlListing = `SELECT dbname, metric FROM admin.all_distinct_dbname_metrics ORDER BY 1, 2`
 
-	// %s is a quoted metric table name in every query below.
-	sqlNewestRecent = `SELECT max(time) FROM public.%s WHERE dbname = $1 AND time > now() - $2::interval`
+	// %s is a quoted metric table name in every query below. The two reads
+	// over several sources take the newest row of each through the
+	// (dbname, time) index, one probe per source.
+	sqlNewestRecent = `SELECT s.dbname, m.time FROM unnest($1::text[]) AS s(dbname)
+CROSS JOIN LATERAL (SELECT time FROM public.%s
+  WHERE dbname = s.dbname AND time > now() - $2::interval ORDER BY time DESC LIMIT 1) m`
 
-	sqlNewestSample = `SELECT time, data, tag_data FROM public.%s WHERE dbname = $1 ORDER BY time DESC LIMIT 1`
+	sqlNewestSample = `SELECT s.dbname, m.time, m.data, m.tag_data FROM unnest($1::text[]) AS s(dbname)
+LEFT JOIN LATERAL (SELECT time, data, tag_data FROM public.%s
+  WHERE dbname = s.dbname AND time > now() - $2::interval ORDER BY time DESC LIMIT 1) m ON true`
 
 	sqlNewest = `SELECT max(time) FROM public.%s WHERE dbname = $1`
 
@@ -55,7 +66,7 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
 	sqlSeries = `WITH d AS (
   SELECT m.time, coalesce(m.tag_data, '{}'::jsonb) AS tags, c.ord, (m.data->>c.col)::float8 AS v
   FROM public.%s m, unnest($7::text[]) WITH ORDINALITY AS c(col, ord)
-  WHERE m.dbname = $1 AND m.time >= $2::timestamptz - $10::interval AND m.time <= $3
+  WHERE m.dbname = $1 AND m.time >= $2::timestamptz - $10::interval AND m.time < $3
     AND coalesce(m.tag_data, '{}'::jsonb) @> $6::jsonb
     AND jsonb_typeof(m.data->c.col) = 'number'
 ), p AS (
@@ -80,10 +91,14 @@ WHERE r.rn <= $9
 GROUP BY r.rn, r.total, r.tags, q.ord, q.b
 ORDER BY r.rn, q.ord, q.b`
 
-	// $1 source, $2 tag key, $3 cut value, $4 window, $5 cut length.
-	sqlTagText = `SELECT tag_data->>$2, time FROM public.%s
-WHERE dbname = $1 AND time > now() - $4::interval AND tag_data ? $2
-  AND left(regexp_replace(tag_data->>$2, '[\x01-\x1f\x7f-\x9f]', '', 'g'), $5) = $3
+	// $1 source, $2 tag key, $3 value as shown, $4 window, $5 the part of a cut
+	// value before the cut mark or null, $6 MaxTagRunes. A value matches when
+	// it shows as $3: uncut and equal, or cut and starting with $5.
+	sqlTagText = `SELECT v, time FROM (
+  SELECT tag_data->>$2 AS v, regexp_replace(tag_data->>$2, '[\x01-\x1f\x7f-\x9f]', '', 'g') AS c, time
+  FROM public.%s
+  WHERE dbname = $1 AND time > now() - $4::interval AND tag_data ? $2) t
+WHERE (char_length(c) <= $6 AND c = $3) OR (char_length(c) > $6 AND left(c, $6 - 1) = $5)
 ORDER BY time DESC LIMIT 1`
 )
 
@@ -93,6 +108,12 @@ func interval(d time.Duration) string { return fmt.Sprintf("%d seconds", int(d.S
 
 // read runs fn in a read-only transaction with a statement timeout.
 func (sr *SinkReader) read(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	select {
+	case sr.conns <- struct{}{}:
+		defer func() { <-sr.conns }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	tx, err := sr.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return err
@@ -124,6 +145,17 @@ func (s *sinkState) names() []string {
 		all[n] = true
 	}
 	return slices.Sorted(maps.Keys(all))
+}
+
+// byMetric inverts byDB: the sources stored per metric.
+func (s *sinkState) byMetric() map[string][]string {
+	m := map[string][]string{}
+	for db, metrics := range s.byDB {
+		for _, metric := range metrics {
+			m[metric] = append(m[metric], db)
+		}
+	}
+	return m
 }
 
 func (sr *SinkReader) state(ctx context.Context, tx pgx.Tx) (*sinkState, error) {
@@ -204,17 +236,27 @@ func (sr *SinkReader) ListSources(ctx context.Context) (ans *SourcesAnswer, err 
 		}
 		ans = &SourcesAnswer{Sources: []SourceInfo{}}
 		for _, name := range s.names() {
-			info := SourceInfo{Name: name, Configured: s.configured[name], Monitored: s.monitored[name], HasData: len(s.byDB[name]) > 0}
-			for _, m := range s.byDB[name] {
-				var t *time.Time
-				if err := tx.QueryRow(ctx, fmt.Sprintf(sqlNewestRecent, ident(m)), name, interval(RecentWindow)).Scan(&t); err != nil {
-					return err
-				}
-				if t != nil && (info.Newest == nil || t.After(*info.Newest)) {
-					info.Newest = utc(t)
-				}
+			ans.Sources = append(ans.Sources, SourceInfo{Name: name, Configured: s.configured[name],
+				Monitored: s.monitored[name], HasData: len(s.byDB[name]) > 0})
+		}
+		for m, dbs := range s.byMetric() {
+			rows, err := tx.Query(ctx, fmt.Sprintf(sqlNewestRecent, ident(m)), dbs, interval(RecentWindow))
+			if err != nil {
+				return err
 			}
-			ans.Sources = append(ans.Sources, info)
+			var (
+				dbname string
+				t      time.Time
+			)
+			if _, err = pgx.ForEachRow(rows, []any{&dbname, &t}, func() error {
+				i := slices.IndexFunc(ans.Sources, func(si SourceInfo) bool { return si.Name == dbname })
+				if n := ans.Sources[i].Newest; n == nil || t.After(*n) {
+					ans.Sources[i].Newest = utc(&t)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -240,22 +282,28 @@ func (sr *SinkReader) ListMetrics(ctx context.Context, names []string) (ans *Met
 				return InvalidParameter("unknown source %q; list_sources gives the known ones", n)
 			}
 		}
-		ans = &MetricsAnswer{Sources: []SourceMetrics{}}
-		for _, n := range names {
-			sm := SourceMetrics{Source: n, Metrics: []MetricInfo{}}
+		ans = &MetricsAnswer{Sources: make([]SourceMetrics, len(names))}
+		at := make(map[string]int, len(names))
+		asked := map[string][]string{} // sources asked, per metric
+		for i, n := range names {
+			ans.Sources[i] = SourceMetrics{Source: n, Metrics: []MetricInfo{}}
+			at[n] = i
 			for _, m := range s.byDB[n] {
-				var (
-					t          time.Time
-					data, tags map[string]any
-				)
-				err := tx.QueryRow(ctx, fmt.Sprintf(sqlNewestSample, ident(m)), n).Scan(&t, &data, &tags)
-				if errors.Is(err, pgx.ErrNoRows) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				mi := MetricInfo{Name: m, Newest: utc(&t), Columns: []ColumnInfo{}, TagKeys: slices.Sorted(maps.Keys(tags))}
+				asked[m] = append(asked[m], n)
+			}
+		}
+		for _, m := range slices.Sorted(maps.Keys(asked)) {
+			rows, err := tx.Query(ctx, fmt.Sprintf(sqlNewestSample, ident(m)), asked[m], interval(RecentWindow))
+			if err != nil {
+				return err
+			}
+			var (
+				dbname     string
+				t          *time.Time
+				data, tags map[string]any
+			)
+			if _, err = pgx.ForEachRow(rows, []any{&dbname, &t, &data, &tags}, func() error {
+				mi := MetricInfo{Name: m, Newest: utc(t), Columns: []ColumnInfo{}, TagKeys: slices.Sorted(maps.Keys(tags))}
 				if mi.TagKeys == nil {
 					mi.TagKeys = []string{}
 				}
@@ -264,9 +312,12 @@ func (sr *SinkReader) ListMetrics(ctx context.Context, names []string) (ans *Met
 						mi.Columns = append(mi.Columns, ColumnInfo{Name: col, Kind: kind(gauges[m], col)})
 					}
 				}
+				sm := &ans.Sources[at[dbname]]
 				sm.Metrics = append(sm.Metrics, mi)
+				return nil
+			}); err != nil {
+				return err
 			}
-			ans.Sources = append(ans.Sources, sm)
 		}
 		return nil
 	})
@@ -392,19 +443,27 @@ func (sr *SinkReader) TagText(ctx context.Context, q TagTextQuery) (ans *TagText
 		if !slices.Contains(tables, q.Metric) {
 			return InvalidParameter("unknown metric %q", q.Metric)
 		}
-		var (
-			text string
-			t    time.Time
-		)
+		var prefix *string
+		if p, ok := strings.CutSuffix(q.Value, CutMark); ok {
+			prefix = &p
+		}
+		ans = &TagTextAnswer{Source: q.Source, Metric: q.Metric, Tag: q.Tag}
 		err = tx.QueryRow(ctx, fmt.Sprintf(sqlTagText, ident(q.Metric)), q.Source, q.Tag, q.Value,
-			interval(RecentWindow), MaxTagRunes).Scan(&text, &t)
+			interval(RecentWindow), prefix, MaxTagRunes).Scan(&ans.Text, &ans.Time)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return InvalidParameter("no value of tag %q in the last 24 hours matches", q.Tag)
 		}
 		if err != nil {
 			return err
 		}
-		ans = &TagTextAnswer{Text: capBytes(text, MaxTagTextBytes), Newest: utc(&t)}
+		var newest *time.Time
+		if err = tx.QueryRow(ctx, fmt.Sprintf(sqlNewest, ident(q.Metric)), q.Source).Scan(&newest); err != nil {
+			return err
+		}
+		ans.Bytes = len(ans.Text)
+		ans.Text = capBytes(ans.Text, MaxTagTextBytes)
+		ans.Truncated = len(ans.Text) < ans.Bytes
+		ans.Time, ans.Newest = ans.Time.UTC(), utc(newest)
 		return nil
 	})
 	return

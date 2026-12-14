@@ -1,14 +1,17 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,7 +48,19 @@ type row struct {
 //     reset to 0 at t0+5m
 //   - tagged on db1..db3: gauge val for 25 query tag sets, one of them 200
 //     characters long with a newline
-func sinkFixture(t *testing.T) (*SinkReader, time.Time, string) {
+//
+// queryCounter counts the statements sent through the pool.
+type queryCounter struct{ n atomic.Int64 }
+
+func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n.Add(1)
+	return ctx
+}
+
+func (*queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func startSink(t *testing.T) (db.PgxPoolIface, *sinks.PostgresWriter, *queryCounter) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
@@ -55,12 +70,28 @@ func sinkFixture(t *testing.T) (*SinkReader, time.Time, string) {
 	t.Cleanup(tearDown)
 	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
 	require.NoError(t, err)
-	pool, err := db.New(ctx, connStr)
+	counter := &queryCounter{}
+	pool, err := db.New(ctx, connStr, func(c *pgxpool.Config) error {
+		c.ConnConfig.Tracer = counter
+		return nil
+	})
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	pgw, err := sinks.NewWriterFromPostgresConn(ctx, pool, &sinks.CmdOpts{
 		BatchingDelay: time.Second, PartitionInterval: "1 day", RetentionInterval: "14 days", MaintenanceInterval: "0"})
 	require.NoError(t, err)
+	return pool, pgw, counter
+}
+
+func insert(t *testing.T, pool db.PgxPoolIface, table string, r row) {
+	t.Helper()
+	_, err := pool.Exec(testutil.TestContext, `INSERT INTO public.`+pgx.Identifier{table}.Sanitize()+
+		` (time, dbname, data, tag_data) VALUES ($1, $2, $3, $4)`, r.t, r.db, r.data, r.tags)
+	require.NoError(t, err)
+}
+
+func sinkFixture(t *testing.T) (*SinkReader, time.Time, string) {
+	pool, pgw, _ := startSink(t)
 
 	t0 := time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)
 	long := "SELECT\n" + strings.Repeat("x", 193)
@@ -97,9 +128,7 @@ func sinkFixture(t *testing.T) (*SinkReader, time.Time, string) {
 		if r.tags != nil {
 			table = "tagged"
 		}
-		_, err := pool.Exec(ctx, `INSERT INTO public.`+pgx.Identifier{table}.Sanitize()+
-			` (time, dbname, data, tag_data) VALUES ($1, $2, $3, $4)`, r.t, r.db, r.data, r.tags)
-		require.NoError(t, err)
+		insert(t, pool, table, r)
 	}
 
 	sr := NewSinkReader(pool,
@@ -206,6 +235,7 @@ func TestSinkReader(t *testing.T) {
 		cut := CutTag(long)
 		assert.Equal(t, cut, top.Tags["query"]) // highest val is the long query
 		assert.Len(t, []rune(cut), MaxTagRunes)
+		assert.True(t, strings.HasSuffix(cut, CutMark))
 		assert.NotContains(t, cut, "\n")
 		assert.Equal(t, KindGauge, top.Columns[0].Kind)
 		assert.InDelta(t, 249.0, *top.Columns[0].Max[54], 1e-9) // t0+9m lands in bucket 54
@@ -213,8 +243,14 @@ func TestSinkReader(t *testing.T) {
 
 		var full TagTextAnswer
 		require.Nil(t, call("tag_text", map[string]any{"source": "db3", "metric": "tagged", "tag": "query", "value": cut}, &full))
-		assert.Equal(t, long, full.Text)
-		assert.Equal(t, new(t0.Add(9*time.Minute)), full.Newest)
+		assert.Equal(t, TagTextAnswer{Source: "db3", Metric: "tagged", Tag: "query", Text: long, Bytes: len(long),
+			Time: t0.Add(9 * time.Minute), Newest: new(t0.Add(9 * time.Minute))}, full)
+
+		require.Nil(t, call("tag_text", map[string]any{"source": "db3", "metric": "tagged", "tag": "query", "value": "SELECT 03"}, &full))
+		assert.Equal(t, "SELECT 03", full.Text)
+		te := call("tag_text", map[string]any{"source": "db3", "metric": "tagged", "tag": "query", "value": "SELECT 0…"}, nil)
+		require.NotNil(t, te, "a short value that merely starts alike does not match")
+		assert.Equal(t, CodeInvalidParameter, te.Code)
 	})
 
 	t.Run("exact tags and unknown metric", func(t *testing.T) { // REQ-103, REQ-105
@@ -242,4 +278,99 @@ func TestSinkReader(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSinkReaderLargeFleet(t *testing.T) { // list_metrics and list_sources cost one query per metric
+	pool, pgw, counter := startSink(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	metricNames := []string{"m1", "m2", "m3", "m4", "m5", "m6"}
+	sourceNames := make([]string, 60)
+	for i := range sourceNames {
+		sourceNames[i] = fmt.Sprintf("db%02d", i)
+	}
+	for _, m := range metricNames {
+		require.NoError(t, pgw.EnsureMetricTimePartsExist(map[string]sinks.ExistingPartitionInfo{
+			m: {StartTime: now.Add(-48 * time.Hour), EndTime: now.Add(time.Hour)}}))
+		for _, src := range sourceNames {
+			require.NoError(t, pgw.AddDBUniqueMetricToListingTable(src, m))
+			insert(t, pool, m, row{now.Add(-time.Minute), src, map[string]any{"v": 1}, map[string]string{"k": "x"}})
+		}
+	}
+	// silent for two days: outside the 24-hour window
+	insert(t, pool, "m1", row{now.Add(-47 * time.Hour), "old", map[string]any{"v": 1}, nil})
+	require.NoError(t, pgw.AddDBUniqueMetricToListingTable("old", "m1"))
+	big := strings.Repeat("é", 3000) // 6000 bytes
+	insert(t, pool, "m2", row{now.Add(-2 * time.Minute), "db00", map[string]any{"v": 1}, map[string]string{"k": big}})
+	sr := NewSinkReader(pool, nil, nil, nil)
+	ctx := testutil.TestContext
+
+	tt, err := sr.TagText(ctx, TagTextQuery{Source: "db00", Metric: "m2", Tag: "k", Value: CutTag(big)})
+	require.NoError(t, err)
+	assert.True(t, tt.Truncated)
+	assert.Equal(t, 6000, tt.Bytes)
+	assert.Equal(t, strings.Repeat("é", MaxTagTextBytes/2), tt.Text)
+	assert.Equal(t, now.Add(-2*time.Minute), tt.Time)
+	assert.Equal(t, new(now.Add(-time.Minute)), tt.Newest)
+
+	queries := func(f func() error) int64 {
+		before := counter.n.Load()
+		require.NoError(t, f())
+		return counter.n.Load() - before
+	}
+	few := queries(func() error { _, err := sr.ListMetrics(ctx, sourceNames[:2]); return err })
+	all := queries(func() error {
+		ans, err := sr.ListMetrics(ctx, nil)
+		if err == nil {
+			assert.Len(t, ans.Sources, len(sourceNames)+1)
+			assert.Len(t, ans.Sources[0].Metrics, len(metricNames))
+			assert.Equal(t, []MetricInfo{{Name: "m1", Columns: []ColumnInfo{}, TagKeys: []string{}}},
+				ans.Sources[len(ans.Sources)-1].Metrics, "silent for longer than 24 hours")
+		}
+		return err
+	})
+	assert.Equal(t, few, all)
+	assert.Equal(t, int64(len(metricNames)+5), all) // + begin, statement_timeout, tables, listing, rollback
+
+	srcQueries := queries(func() error {
+		ans, err := sr.ListSources(ctx)
+		if err == nil {
+			last := ans.Sources[len(ans.Sources)-1]
+			assert.Equal(t, "old", last.Name)
+			assert.True(t, last.HasData)
+			assert.Nil(t, last.Newest)
+			assert.Equal(t, new(now.Add(-time.Minute)), ans.Sources[0].Newest)
+		}
+		return err
+	})
+	assert.Equal(t, int64(len(metricNames)+5), srcQueries)
+}
+
+func TestSinkReaderConnCap(t *testing.T) { // reads hold at most MaxConns sink connections
+	pool, _, _ := startSink(t)
+	sr := NewSinkReader(pool, nil, nil, nil)
+	release := make(chan struct{})
+	held := make(chan struct{}, MaxConns)
+	done := make(chan struct{})
+	for range MaxConns {
+		go func() {
+			_ = sr.read(testutil.TestContext, func(pgx.Tx) error {
+				held <- struct{}{}
+				<-release
+				return nil
+			})
+			done <- struct{}{}
+		}()
+	}
+	for range MaxConns {
+		<-held
+	}
+	ctx, cancel := context.WithTimeout(testutil.TestContext, 200*time.Millisecond)
+	defer cancel()
+	err := sr.read(ctx, func(pgx.Tx) error { t.Error("a fifth read ran"); return nil })
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.LessOrEqual(t, pool.Stat().AcquiredConns(), int32(MaxConns))
+	close(release)
+	for range MaxConns {
+		<-done
+	}
 }

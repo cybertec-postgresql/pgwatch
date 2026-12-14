@@ -43,6 +43,13 @@ description: "Task list for the read-only MCP server"
 - [x] T015 [P] [US3] `pkg/webserver` tests: 404 without token, route not behind JWT, embedder tool served after the base four
 - [x] T016 [P] [US3] Docs: `docs/howto/connect_coding_agent.md`, `docs/reference/cli_env.md`, `docs/reference/ports.md`, `mkdocs.yml`; data exposure note (**SEC-003**)
 
+## Phase 5: Review of PR #1698
+
+- [x] T017 [US2] Tool descriptions replaced word for word with the tested texts; spec 4.2 states they are part of the contract; `testdata/tools.json` regenerated
+- [x] T018 [US2] `tag_text` answers `source`, `metric`, `tag`, `text`, `bytes`, `truncated`, `time`, `newest`, all required; output schema, golden file, tests and spec 4.2 updated
+- [x] T019 [US2] `list_metrics` and `list_sources` read the newest sample of every requested source of one metric in one query, bounded to the last 24 hours; `TestSinkReaderLargeFleet` asserts the query count does not grow with the sources (AC-009)
+- [x] T020 [US2] `SinkReader` holds at most four sink connections (`MaxConns`); `TestSinkReaderConnCap`; spec SEC-002 and the how-to say reads use the sink's credentials inside read-only transactions
+
 ---
 
 ## Decisions taken where the specification is silent
@@ -55,3 +62,8 @@ description: "Task list for the read-only MCP server"
 - **D-06** A metric table maps to a definition by name, else by `storage_name`. A metric without a definition has only counters, as in the Prometheus sink.
 - **D-07** The client name in the log line is the `User-Agent` header: a stateless server keeps no `clientInfo` from `initialize` for later calls.
 - **D-08** `tag_text` without a match in the last 24 hours answers `invalid_parameter`.
+- **D-09** A cut tag value is 63 characters followed by `…`, 64 in all, as the tested `series` description says that cut values end in `…`. `tag_text` matches a value ending in `…` by the part before it against values longer than 64 characters, any other value by equality. Overrides the unmarked cut of the first version.
+- **D-10** `to` is exclusive, as the tested `series` description says; the first version included a sample at `to`.
+- **D-11** `list_metrics` keeps a metric silent for longer than 24 hours, with a null `newest` and no columns, rather than dropping it: a null `newest` is what tells the agent it went silent (REQ-107).
+- **D-12** `list_sources` reads `newest` with the same one-query-per-metric shape as `list_metrics`.
+- **D-13** Each `SinkReader` call holds one connection for its whole transaction, `series` included, so the four call slots already bound it; `MaxConns` makes the bound hold for embedders that share a reader across routes too.
