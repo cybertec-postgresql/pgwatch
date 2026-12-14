@@ -321,6 +321,22 @@ proxy and base path, and fits the existing 10-second write timeout.
 The agent runs outside the browser. A separate, read-only token can be given to it and replaced
 without touching the admin login, and it opens no other route.
 
+### Decisions taken in implementation
+
+- **D-01** REQ-201's four slots win over an earlier AC-007 that held five calls; AC-007 now holds four and a fifth answers `busy`.
+- **D-02** `pkg/webserver` cannot build the sink reader, so `webserver.WithMCPReader(mcp.Reader)` passes it in; `pkg/app` sets it when a PostgreSQL sink exists. Without it the route answers 404.
+- **D-03** A read that fails for a reason other than the three codes of REQ-203 answers the tool error `internal` with a fixed message; the cause goes to the log only, as in the REST API.
+- **D-04** A counter rate is the sum of the non-negative increases of consecutive samples ending in the bucket, divided by the sum of their intervals. A pair whose value drops is left out, interval included, so a reset neither adds nor dilutes; a bucket without such a pair is null. Samples up to one hour before `from` seed the first bucket.
+- **D-05** Series are ordered by the first column, descending: its mean rate over the range for a counter, its average for a gauge.
+- **D-06** A metric table maps to a definition by name, else by `storage_name`. A metric without a definition has only counters, as in the Prometheus sink.
+- **D-07** The client name in the log line is the `User-Agent` header: a stateless server keeps no `clientInfo` from `initialize` for later calls.
+- **D-08** `tag_text` without a match in the last 24 hours answers `invalid_parameter`.
+- **D-09** A cut tag value is 63 characters followed by `…`, 64 in all, as the `series` description promises. `tag_text` matches a value ending in `…` by the part before it against values longer than 64 characters, any other value by equality.
+- **D-10** `to` is exclusive, as the `series` description says.
+- **D-11** `list_metrics` keeps a metric silent for longer than 24 hours, with a null `newest` and no columns: the null `newest` is what tells the agent it went silent (REQ-107).
+- **D-12** `list_sources` reads `newest` with the same one-query-per-metric shape as `list_metrics`.
+- **D-13** Each sink read holds one connection for its whole transaction, `series` included, so the four call slots already bound it; a cap of four connections per reader keeps the bound for embedders that share a reader across routes.
+
 ---
 
 ## 8. Dependencies & External Integrations
