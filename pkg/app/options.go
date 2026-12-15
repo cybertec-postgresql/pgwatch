@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/mcp"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
@@ -64,5 +65,15 @@ func WithSources(fn func(sources.ReaderWriter) sources.ReaderWriter) Option {
 func WithAuthenticator(a webserver.Authenticator) Option {
 	return func(app *App) {
 		app.auth = a
+	}
+}
+
+// WithMCPTools adds tools to the read-only MCP endpoint. It is forwarded to
+// webserver.WithMCPTools.
+//
+// Experimental: the MCP endpoint is new.
+func WithMCPTools(tools ...mcp.Tool) Option {
+	return func(a *App) {
+		a.mcpTools = append(a.mcpTools, tools...)
 	}
 }

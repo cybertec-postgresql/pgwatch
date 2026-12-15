@@ -194,6 +194,13 @@ It reads the configuration from the specified sources and metrics, then begins c
     Admin password.  
     ENV: `$PW_WEBPASSWORD`
 
+- `--web-mcp-token-file=`
+
+    File with the bearer token of the read-only MCP endpoint `/mcp` for coding agents. Without it,
+    or with an empty file, the endpoint is off. It also needs a PostgreSQL sink.
+    See [Connect a coding agent](../howto/connect_coding_agent.md).  
+    ENV: `$PW_WEBMCPTOKENFILE`
+
 - `--web-cors-origin=`
 
     Origin allowed by the CORS middleware (default: `http://localhost:4000`).

@@ -3,6 +3,7 @@ package webserver
 import (
 	"net/http"
 
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/mcp"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
 )
 
@@ -44,5 +45,25 @@ func WithCORSOrigin(origin string) Option {
 func WithAuthenticator(a Authenticator) Option {
 	return func(s *WebUIServer) {
 		s.authenticator = a
+	}
+}
+
+// WithMCPReader gives the read-only MCP endpoint the reader of its base tools,
+// usually mcp.NewSinkReader over the PostgreSQL sink. Without it the endpoint
+// answers 404.
+//
+// Experimental: the MCP endpoint is new.
+func WithMCPReader(r mcp.Reader) Option {
+	return func(s *WebUIServer) {
+		s.mcpReader = r
+	}
+}
+
+// WithMCPTools adds tools to the MCP endpoint, served after the base four.
+//
+// Experimental: the MCP endpoint is new.
+func WithMCPTools(tools ...mcp.Tool) Option {
+	return func(s *WebUIServer) {
+		s.mcpTools = append(s.mcpTools, tools...)
 	}
 }

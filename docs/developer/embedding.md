@@ -15,12 +15,13 @@ Everything on this page is public API covered by the
 $ go get github.com/cybertec-postgresql/pgwatch/v7@latest
 ```
 
-There are six extension points, and you can use any subset of them:
+There are seven extension points, and you can use any subset of them:
 
 | Extension point | What it gives you |
 |---|---|
 | [`ui.Provider`](#a-web-ui-of-your-own) | your own web UI instead of the bundled React one |
 | [`app.WithRoutes`](#extra-http-endpoints) | extra HTTP endpoints behind the same login |
+| [`app.WithMCPTools`](#tools-for-coding-agents) | tools of your own on the read-only MCP endpoint |
 | [`app.WithMetrics`, `app.WithSources`](#wrapping-the-configuration-readers) | see and change every read and write of the metric and source configuration |
 | [`app.WithAuthenticator`](#your-own-login) | your own login and token check instead of `--web-user` and `--web-password` |
 | [`cmdopts.Extension`](#your-own-flags-and-subcommands) | your own flag groups and subcommands |
@@ -96,6 +97,29 @@ hi there
 For a browser UI served from a different origin during development, point CORS
 at it with `--web-cors-origin` (or `webserver.WithCORSOrigin`); it defaults to
 `http://localhost:4000`.
+
+## Tools for coding agents
+
+`app.WithMCPTools` serves tools of your own on the read-only MCP endpoint, after
+the four built-in ones of [Connect a coding agent](../howto/connect_coding_agent.md).
+A tool declares input and output schemas; `Call` gets the arguments already
+checked against the input schema, runs under the endpoint's deadline and
+concurrency limit, and returns `*mcp.Error` to answer with a tool error code:
+
+```go
+app.WithMCPTools(mcp.Tool{
+    Name:        "acme_owner",
+    Description: "Returns the team that owns a source. Takes source.",
+    Input:       inputSchema,  // *jsonschema.Schema of type object
+    Output:      outputSchema,
+    Call: func(ctx context.Context, args json.RawMessage) (any, error) {
+        return map[string]string{"team": "payments"}, nil
+    },
+})
+```
+
+The endpoint, and with it your tools, is on only with `--web-mcp-token-file` and
+a PostgreSQL sink.
 
 ## Your own login
 

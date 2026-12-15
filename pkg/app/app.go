@@ -12,8 +12,10 @@ import (
 
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/cmdopts"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/log"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/mcp"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/metrics"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/reaper"
+	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sinks"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/sources"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/ui"
 	"github.com/cybertec-postgresql/pgwatch/v7/pkg/webserver"
@@ -33,6 +35,7 @@ type App struct {
 	wrapMetrics func(metrics.ReaderWriter) metrics.ReaderWriter
 	wrapSources func(sources.ReaderWriter) sources.ReaderWriter
 	auth        webserver.Authenticator
+	mcpTools    []mcp.Tool
 	// needsUpgrade defaults to opts.NeedsSchemaUpgrade; it is a seam for tests.
 	needsUpgrade func() (bool, error)
 	exitCode     atomic.Int32
@@ -158,6 +161,20 @@ func (a *App) webserverOptions() (options []webserver.Option) {
 	}
 	if a.auth != nil {
 		options = append(options, webserver.WithAuthenticator(a.auth))
+	}
+	if pgw := sinks.FindPostgresWriter(a.opts.SinksWriter); pgw != nil {
+		options = append(options, webserver.WithMCPReader(mcp.NewSinkReader(pgw.Pool(),
+			a.opts.MetricsReaderWriter, a.opts.SourcesReaderWriter, a.monitoredNames)))
+	}
+	if len(a.mcpTools) > 0 {
+		options = append(options, webserver.WithMCPTools(a.mcpTools...))
+	}
+	return
+}
+
+func (a *App) monitoredNames() (names []string) {
+	for _, sc := range a.MonitoredSources() {
+		names = append(names, sc.GetSource().Name)
 	}
 	return
 }

@@ -864,3 +864,24 @@ func (pgw *PostgresWriter) LastMeasurement(ctx context.Context, sourceName, metr
 	l.WithField("epoch", epoch).Debug("last stored measurement reported")
 	return epoch, nil
 }
+
+// Pool returns the connection pool of the sink database, for readers such as
+// the MCP endpoint.
+func (pgw *PostgresWriter) Pool() db.PgxPoolIface { return pgw.sinkDb }
+
+// FindPostgresWriter returns the first PostgreSQL sink of w, or nil.
+func FindPostgresWriter(w Writer) *PostgresWriter {
+	switch w := w.(type) {
+	case *PostgresWriter:
+		return w
+	case *MultiWriter:
+		w.Lock()
+		defer w.Unlock()
+		for _, sw := range w.writers {
+			if pgw, ok := sw.(*PostgresWriter); ok {
+				return pgw
+			}
+		}
+	}
+	return nil
+}
