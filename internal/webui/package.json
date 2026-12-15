@@ -48,7 +48,7 @@
     "axios": "^1.20.0",
     "classnames": "^2.5.1",
     "form-data": "^4.0.7",
-    "react": "^19.2.0",
+    "react": "^19.3.1",
     "react-dom": "^19.2.0",
     "react-hook-form": "^7.92.0",
     "react-markdown": "^10.1.0",
@@ -63,7 +63,7 @@
   "devDependencies": {
     "@eslint/js": "^9.27.0",
     "@types/node": "^22.15.0",
-    "@types/react": "^19.0.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@typescript-eslint/eslint-plugin": "^8.54.0",
