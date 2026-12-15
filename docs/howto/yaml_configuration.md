@@ -71,6 +71,8 @@ Environment variables can be referenced from inside YAML values, which keeps sec
   conn_str: $PROD_APP_CONN_STR
 ```
 
+A value is expanded only when it starts with `$` and only when it was written in the file. The REST API and the web UI reject new values starting with `$`, and keep existing references when they rewrite the file. They still return the resolved values.
+
 ## Verifying the configuration
 
 List the sources pgwatch has loaded:

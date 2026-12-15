@@ -4,6 +4,7 @@ package sources
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,6 +21,8 @@ func NewYAMLSourcesReaderWriter(ctx context.Context, path string) (ReaderWriter,
 		path: path,
 	}, nil
 }
+
+var ErrEnvVarRef = errors.New("values starting with $ can only be set in the sources file")
 
 type fileSourcesReaderWriter struct {
 	ctx  context.Context
@@ -44,15 +47,20 @@ func (fcr *fileSourcesReaderWriter) writeSources(mds Sources) error {
 func (fcr *fileSourcesReaderWriter) UpdateSource(md Source) error {
 	fcr.Lock()
 	defer fcr.Unlock()
-	dbs, err := fcr.getSources()
+	dbs, err := fcr.getSources(false)
 	if err != nil {
 		return err
 	}
 	for i, db := range dbs {
-		if db.Name == md.Name {
-			dbs[i] = md
+		if fcr.expandEnvVars(db).Name == md.Name {
+			if dbs[i], err = keepEnvRefs(db, md); err != nil {
+				return err
+			}
 			return fcr.writeSources(dbs)
 		}
+	}
+	if md, err = keepEnvRefs(Source{}, md); err != nil {
+		return err
 	}
 	dbs = append(dbs, md)
 	return fcr.writeSources(dbs)
@@ -62,15 +70,18 @@ func (fcr *fileSourcesReaderWriter) UpdateSource(md Source) error {
 func (fcr *fileSourcesReaderWriter) CreateSource(md Source) error {
 	fcr.Lock()
 	defer fcr.Unlock()
-	dbs, err := fcr.getSources()
+	dbs, err := fcr.getSources(false)
 	if err != nil {
 		return err
 	}
 	// Check if source already exists
 	for _, db := range dbs {
-		if db.Name == md.Name {
+		if fcr.expandEnvVars(db).Name == md.Name {
 			return ErrSourceExists
 		}
+	}
+	if md, err = keepEnvRefs(Source{}, md); err != nil {
+		return err
 	}
 	dbs = append(dbs, md)
 	return fcr.writeSources(dbs)
@@ -80,11 +91,11 @@ func (fcr *fileSourcesReaderWriter) CreateSource(md Source) error {
 func (fcr *fileSourcesReaderWriter) DeleteSource(name string) error {
 	fcr.Lock()
 	defer fcr.Unlock()
-	dbs, err := fcr.getSources()
+	dbs, err := fcr.getSources(false)
 	if err != nil {
 		return err
 	}
-	dbs = slices.DeleteFunc(dbs, func(md Source) bool { return md.Name == name })
+	dbs = slices.DeleteFunc(dbs, func(md Source) bool { return fcr.expandEnvVars(md).Name == name })
 	return fcr.writeSources(dbs)
 }
 
@@ -92,11 +103,12 @@ func (fcr *fileSourcesReaderWriter) DeleteSource(name string) error {
 func (fcr *fileSourcesReaderWriter) GetSources() (dbs Sources, err error) {
 	fcr.Lock()
 	defer fcr.Unlock()
-	return fcr.getSources()
+	return fcr.getSources(true)
 }
 
-// getSources reads sources from file without locking (internal use only)
-func (fcr *fileSourcesReaderWriter) getSources() (dbs Sources, err error) {
+// getSources reads sources from file without locking (internal use only);
+// writers pass expand=false to keep env var references in the file
+func (fcr *fileSourcesReaderWriter) getSources(expand bool) (dbs Sources, err error) {
 	var fi fs.FileInfo
 	if fi, err = os.Stat(fcr.path); err != nil {
 		return
@@ -112,13 +124,13 @@ func (fcr *fileSourcesReaderWriter) getSources() (dbs Sources, err error) {
 				continue
 			}
 			var mdbs Sources
-			if mdbs, err = fcr.loadSourcesFromFile(filepath.Join(fcr.path, entry.Name())); err != nil {
+			if mdbs, err = fcr.loadSourcesFromFile(filepath.Join(fcr.path, entry.Name()), expand); err != nil {
 				return
 			}
 			dbs = append(dbs, mdbs...)
 		}
 	case mode.IsRegular():
-		dbs, err = fcr.loadSourcesFromFile(fcr.path)
+		dbs, err = fcr.loadSourcesFromFile(fcr.path, expand)
 	}
 	if err != nil {
 		return nil, err
@@ -126,8 +138,8 @@ func (fcr *fileSourcesReaderWriter) getSources() (dbs Sources, err error) {
 	return dbs.Validate()
 }
 
-// loadSourcesFromFile reads sources from a single YAML file, expands environment variables, and returns them
-func (fcr *fileSourcesReaderWriter) loadSourcesFromFile(configFilePath string) (dbs Sources, err error) {
+// loadSourcesFromFile reads sources from a single YAML file, optionally expands environment variables, and returns them
+func (fcr *fileSourcesReaderWriter) loadSourcesFromFile(configFilePath string, expand bool) (dbs Sources, err error) {
 	var yamlFile []byte
 	if yamlFile, err = os.ReadFile(configFilePath); err != nil {
 		return
@@ -137,35 +149,40 @@ func (fcr *fileSourcesReaderWriter) loadSourcesFromFile(configFilePath string) (
 		return
 	}
 	for _, v := range c {
-		dbs = append(dbs, fcr.expandEnvVars(v))
+		if expand {
+			v = fcr.expandEnvVars(v)
+		}
+		dbs = append(dbs, v)
 	}
 	return
 }
 
+// envRefFields lists the fields subject to env var expansion
+func envRefFields(md *Source) []*string {
+	return []*string{&md.ConnStr, &md.Group, (*string)(&md.Kind), &md.Name, &md.IncludePattern,
+		&md.ExcludePattern, &md.PresetMetrics, &md.PresetMetricsStandby}
+}
+
+// keepEnvRefs restores the env var references of the stored source in md and rejects new ones
+func keepEnvRefs(stored, md Source) (Source, error) {
+	refs := envRefFields(&stored)
+	for i, f := range envRefFields(&md) {
+		ref := *refs[i]
+		switch {
+		case strings.HasPrefix(ref, "$") && *f == os.ExpandEnv(ref):
+			*f = ref
+		case strings.HasPrefix(*f, "$") && *f != ref:
+			return md, ErrEnvVarRef
+		}
+	}
+	return md, nil
+}
+
 func (fcr *fileSourcesReaderWriter) expandEnvVars(md Source) Source {
-	if strings.HasPrefix(md.ConnStr, "$") {
-		md.ConnStr = os.ExpandEnv(md.ConnStr)
-	}
-	if strings.HasPrefix(md.Group, "$") {
-		md.Group = os.ExpandEnv(md.Group)
-	}
-	if strings.HasPrefix(string(md.Kind), "$") {
-		md.Kind = Kind(os.ExpandEnv(string(md.Kind)))
-	}
-	if strings.HasPrefix(md.Name, "$") {
-		md.Name = os.ExpandEnv(md.Name)
-	}
-	if strings.HasPrefix(md.IncludePattern, "$") {
-		md.IncludePattern = os.ExpandEnv(md.IncludePattern)
-	}
-	if strings.HasPrefix(md.ExcludePattern, "$") {
-		md.ExcludePattern = os.ExpandEnv(md.ExcludePattern)
-	}
-	if strings.HasPrefix(md.PresetMetrics, "$") {
-		md.PresetMetrics = os.ExpandEnv(md.PresetMetrics)
-	}
-	if strings.HasPrefix(md.PresetMetricsStandby, "$") {
-		md.PresetMetricsStandby = os.ExpandEnv(md.PresetMetricsStandby)
+	for _, f := range envRefFields(&md) {
+		if strings.HasPrefix(*f, "$") {
+			*f = os.ExpandEnv(*f)
+		}
 	}
 	return md
 }
