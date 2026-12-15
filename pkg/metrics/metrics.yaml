@@ -2106,6 +2106,8 @@ metrics:
                 /*
                   Dummy placeholder - special handling in gatherer code for log parsing
                 */
+        gauges:
+            - '*'
     server_log_event_counts:
         description: >
             This metric enables the Postgres server log "tailing" for errors. It can't be used for remote setups, though,

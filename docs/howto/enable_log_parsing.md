@@ -75,7 +75,7 @@ With `log_checkpoints = on` (the default since PostgreSQL 15), PostgreSQL logs o
 |---|---|
 | `tag_kind` | `checkpoint` or `restartpoint` |
 | `buffers_written`, `buffers_pct` | Buffers written, and their share of shared buffers in percent |
-| `slru_buffers_written` | SLRU buffers written; null before PostgreSQL 17 |
+| `slru_buffers_written` | SLRU buffers written; null before PostgreSQL 18 |
 | `wal_added`, `wal_removed`, `wal_recycled` | WAL files added, removed and recycled |
 | `write_ms`, `sync_ms`, `total_ms` | Write, sync and total time in milliseconds |
 | `sync_files`, `sync_longest_ms`, `sync_average_ms` | Files synced, and the longest and average sync time of a file in milliseconds |

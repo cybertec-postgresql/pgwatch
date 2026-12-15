@@ -19,7 +19,7 @@ var (
 	checkpointPrefix   = []byte("checkpoint complete: ")
 	restartpointPrefix = []byte("restartpoint complete: ")
 
-	// PostgreSQL 14 to 18: lsn= (15+) and the SLRU buffers (17+) are optional or ignored.
+	// PostgreSQL 14 to 18: lsn= (15+) and the SLRU buffers (18+) are optional or ignored.
 	checkpointRe = regexp.MustCompile(`^(checkpoint|restartpoint) complete: wrote (\d+) buffers \((\d+\.\d)%\)` +
 		`(?:, wrote (\d+) SLRU buffers)?; (\d+) WAL file\(s\) added, (\d+) removed, (\d+) recycled; ` +
 		`write=(\d+)\.(\d{3}) s, sync=(\d+)\.(\d{3}) s, total=(\d+)\.(\d{3}) s; ` +
@@ -55,6 +55,9 @@ func parseCheckpoint(msg []byte, epoch int64) (metrics.Measurement, bool) {
 
 // checkpointOf is parseCheckpoint for a record, cheap for any other message.
 func checkpointOf(rec *pglogwatch.Record) metrics.Measurement {
+	if len(rec.Database) > 0 { // the checkpointer has no database; a client's RAISE LOG does
+		return nil
+	}
 	if !bytes.HasPrefix(rec.Message, checkpointPrefix) && !bytes.HasPrefix(rec.Message, restartpointPrefix) {
 		return nil
 	}

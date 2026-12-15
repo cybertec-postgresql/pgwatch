@@ -91,7 +91,7 @@ parsing when the log line has none.
 | `tag_kind` | text | `checkpoint` or `restartpoint` |
 | `buffers_written` | int | Buffers written |
 | `buffers_pct` | float | Share of shared buffers written, in percent |
-| `slru_buffers_written` | int | SLRU buffers written; null before PostgreSQL 17 |
+| `slru_buffers_written` | int | SLRU buffers written; null before PostgreSQL 18 |
 | `wal_added`, `wal_removed`, `wal_recycled` | int | WAL files added, removed and recycled |
 | `write_ms`, `sync_ms`, `total_ms` | float | Write, sync and total time in milliseconds |
 | `sync_files` | int | Files synced |
@@ -108,7 +108,7 @@ At most 100 rows are held between sends; a record past the cap is dropped.
 
 - **AC-001**: For each event kind, a fixture log yields the documented columns, and a privacy
   fixture yields no literal.
-- **AC-002**: Checkpoint and restartpoint records of PostgreSQL 14, 15 and 17 yield one row each
+- **AC-002**: Checkpoint and restartpoint records of PostgreSQL 14, 15 and 18 yield one row each
   in `stderr`, `csvlog` and `jsonlog` formats, with the documented values.
 - **AC-003**: With only `server_log_checkpoints` configured, the parser starts and sends no
   `server_log_event_counts` and no `server_log_patterns` row.
