@@ -261,7 +261,7 @@
                         "name": "pgwatch-prometheus"
                       },
                       "spec": {
-                        "expr": "topk(10, metrics_recommendations_index_size_b{dbname=~\"$dbname\", issue_type=\"unused\"} / 1024 / 1024)",
+                        "expr": "topk(10, pgwatch_recommendations_index_size_b{dbname=~\"$dbname\", issue_type=\"unused\"} / 1024 / 1024)",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "Size (MB)"
@@ -519,7 +519,7 @@
                         "name": "pgwatch-prometheus"
                       },
                       "spec": {
-                        "expr": "metrics_recommendations_duplicate_count{dbname=~\"$dbname\", issue_type=\"duplicate\"}",
+                        "expr": "pgwatch_recommendations_affected_count{dbname=~\"$dbname\", issue_type=\"duplicate\"}",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "Duplicate Count"
