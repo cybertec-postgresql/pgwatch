@@ -43,9 +43,10 @@ type logParser struct {
 	eventCounts      map[string]int64 // for the specific DB. [WARNING: 34, ERROR: 10, ...], zeroed on storage send
 	eventCountsTotal map[string]int64 // for the whole instance
 	lastSendTime     time.Time
-	patterns         *patternTally // server_log_patterns; nil when not configured
+	patterns         *patternTally    // server_log_patterns; nil when not configured
+	checkpoints      *checkpointTally // server_log_checkpoints; nil when not configured
 
-	countsMu sync.Mutex        // guards eventCounts, eventCountsTotal, lastSendTime, patterns
+	countsMu sync.Mutex        // guards eventCounts, eventCountsTotal, lastSendTime, patterns, checkpoints
 	offsets  *endSeededOffsets // how far each log file has been read, in bytes
 }
 
@@ -97,8 +98,11 @@ func newLogParser(ctx context.Context, mdb *sources.DbConn, storeCh chan<- metri
 	}
 	if iv := mdb.GetMetricInterval(specialMetricServerLogPatterns); iv > 0 {
 		lp.patterns = newPatternTally(iv)
-		lp.countsOff = countsInterval <= 0
 	}
+	if iv := mdb.GetMetricInterval(specialMetricServerLogCheckpoints); iv > 0 {
+		lp.checkpoints = newCheckpointTally(iv)
+	}
+	lp.countsOff = countsInterval <= 0 && (lp.patterns != nil || lp.checkpoints != nil)
 	return lp, nil
 }
 
@@ -108,10 +112,25 @@ func (lp *logParser) hasSendIntervalElapsed() bool {
 
 // sendInterval is the shortest interval of the configured log metrics.
 func (lp *logParser) sendInterval() time.Duration {
-	if p := lp.patterns; p != nil && (lp.countsOff || p.interval < lp.Interval) {
-		return p.interval
+	var iv time.Duration
+	use := func(d time.Duration) {
+		if iv == 0 || d < iv {
+			iv = d
+		}
 	}
-	return lp.Interval
+	if !lp.countsOff {
+		use(lp.Interval)
+	}
+	if lp.patterns != nil {
+		use(lp.patterns.interval)
+	}
+	if lp.checkpoints != nil {
+		use(lp.checkpoints.interval)
+	}
+	if iv == 0 {
+		return lp.Interval // nothing configured: tests only
+	}
+	return iv
 }
 
 func (lp *logParser) parseLogs() error {

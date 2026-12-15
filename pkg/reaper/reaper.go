@@ -22,6 +22,7 @@ const (
 	specialMetricChangeEvents         = "change_events"
 	specialMetricServerLogEventCounts = "server_log_event_counts"
 	specialMetricServerLogPatterns    = "server_log_patterns"
+	specialMetricServerLogCheckpoints = "server_log_checkpoints"
 	specialMetricInstanceUp           = "instance_up"
 )
 
@@ -311,7 +312,13 @@ func (r *reaper) CreateSourceHelpers(ctx context.Context, monitoredSource *sourc
 // isSpecialMetric reports whether a metric name has special handling that
 // bypasses the StorageName override.
 func (r *reaper) isSpecialMetric(name string) bool {
-	return name == specialMetricChangeEvents || name == specialMetricServerLogEventCounts || name == specialMetricServerLogPatterns
+	return name == specialMetricChangeEvents || isLogMetric(name)
+}
+
+// isLogMetric reports whether the log parser serves the metric.
+func isLogMetric(name string) bool {
+	return name == specialMetricServerLogEventCounts || name == specialMetricServerLogPatterns ||
+		name == specialMetricServerLogCheckpoints
 }
 
 // ShutdownWorker stops the source reaper for a single named source, closes its

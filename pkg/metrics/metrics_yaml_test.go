@@ -61,6 +61,7 @@ var knownMetrics = []string{
 	"replication_slot_stats",
 	"replication_slots",
 	"sequence_health",
+	"server_log_checkpoints",
 	"server_log_event_counts",
 	"server_log_patterns",
 	"settings",

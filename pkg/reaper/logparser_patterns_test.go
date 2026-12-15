@@ -137,21 +137,24 @@ func benchEvents(n int) []logEvent {
 }
 
 // BenchmarkConsume measures the parse loop over each format, with
-// server_log_event_counts alone and with server_log_patterns as well.
+// server_log_event_counts alone and with server_log_patterns or
+// server_log_checkpoints as well.
 func BenchmarkConsume(b *testing.B) {
 	events := benchEvents(10_000)
+	variants := []struct {
+		name  string
+		setup func(*logParser)
+	}{
+		{"event_counts", func(*logParser) {}},
+		{"event_counts+patterns", func(lp *logParser) { lp.patterns = newPatternTally(time.Minute) }},
+		{"event_counts+checkpoints", func(lp *logParser) { lp.checkpoints = newCheckpointTally(time.Minute) }},
+	}
 	for _, f := range fixtureFormats {
 		input := f.render(b, events)
-		for _, patterns := range []bool{false, true} {
-			name := f.name + "/event_counts"
-			if patterns {
-				name += "+patterns"
-			}
-			b.Run(name, func(b *testing.B) {
+		for _, v := range variants {
+			b.Run(f.name+"/"+v.name, func(b *testing.B) {
 				lp, _ := newStreamParser(b, f.cfg)
-				if patterns {
-					lp.patterns = newPatternTally(time.Minute)
-				}
+				v.setup(lp)
 				b.SetBytes(int64(len(input)))
 				b.ReportAllocs()
 				for b.Loop() {
