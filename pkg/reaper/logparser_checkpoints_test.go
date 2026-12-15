@@ -98,7 +98,6 @@ func consumeCheckpoints(t *testing.T, cfg logConfig, input []byte) (rows metrics
 	return
 }
 
-// AC-002, with AC-003 for the other two metrics.
 func TestCheckpointsInEveryFormat(t *testing.T) {
 	events := []logEvent{
 		{"LOG", "", "", checkpointPG14},
@@ -131,14 +130,12 @@ func TestCheckpointsOffAddNoRows(t *testing.T) {
 	}
 }
 
-// AC-005
 func TestCheckpointsAreCapped(t *testing.T) {
 	rows, _ := consumeCheckpoints(t, logConfig{JSONDestination: true},
 		renderJSON(t, repeatEvent(logEvent{"LOG", "", "", checkpointPG18}, checkpointRowsHeld+25)))
 	assert.Len(t, rows, checkpointRowsHeld)
 }
 
-// AC-006
 func TestCheckpointsSendNothingWhenQuiet(t *testing.T) {
 	rows, names := consumeCheckpoints(t, logConfig{JSONDestination: true},
 		renderJSON(t, []logEvent{{"LOG", "", "shop", "connection authorized"}}))
@@ -161,7 +158,6 @@ func TestCheckpointsResetOnSend(t *testing.T) {
 	assert.Equal(t, 1, n)
 }
 
-// AC-003
 func TestCheckpointsOnlyDoNotNeedTheOtherMetrics(t *testing.T) {
 	lp := &logParser{countsOff: true, checkpoints: newCheckpointTally(45 * time.Second)}
 	assert.Equal(t, 45*time.Second, lp.sendInterval())
