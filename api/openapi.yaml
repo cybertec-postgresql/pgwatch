@@ -13,7 +13,9 @@ info:
     served by pgwatch should not use one of them as a client route.
 
     `OPTIONS` is answered with `200` by the CORS middleware before any route
-    sees it and is not listed. A method a route does not accept answers `405`.
+    sees it and is not listed. A method a route does not accept answers `405`,
+    except on `login`, where it falls through to the UI, and on `liveness` and
+    `readiness`, which answer any method.
   license:
     name: BSD-3-Clause
     url: https://github.com/cybertec-postgresql/pgwatch/blob/master/LICENSE
@@ -95,6 +97,8 @@ paths:
       responses:
         "201":
           description: Created.
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "409":
@@ -204,6 +208,8 @@ paths:
       responses:
         "201":
           description: Created.
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "409":
@@ -246,6 +252,8 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "401":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -293,6 +301,8 @@ paths:
       responses:
         "201":
           description: Created.
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "409":
@@ -336,17 +346,21 @@ paths:
           $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
     delete:
       tags: [presets]
       operationId: deletePreset
       summary: Delete a preset
-      description: An unknown name answers `200` too.
+      description: An unknown name answers `200` too. A preset a source uses answers `409`.
       responses:
         "200":
           description: Deleted.
         "401":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -445,9 +459,8 @@ components:
             type: string
   schemas:
     Credentials:
+      description: Both keys are checked only when the server runs with a user or a password.
       type: object
-      additionalProperties: false
-      required: [user, password]
       properties:
         user:
           type: string
@@ -462,8 +475,8 @@ components:
           type: string
           enum: [ok, unavailable, busy]
     MetricIntervals:
-      description: Metric name to the collection interval in seconds.
-      type: object
+      description: Metric name to the collection interval in seconds. `null` when unset.
+      type: [object, "null"]
       additionalProperties:
         type: integer
     Source:
@@ -523,8 +536,8 @@ components:
       required: [SQLs]
       properties:
         SQLs:
-          description: PostgreSQL version number, as a string key, to SQL text.
-          type: object
+          description: PostgreSQL version number, as a string key, to SQL text. `null` when unset.
+          type: [object, "null"]
           propertyNames:
             pattern: "^[0-9]+$"
           additionalProperties:

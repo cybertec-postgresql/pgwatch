@@ -2,7 +2,7 @@
 title: "The REST API has a published description that a test keeps true"
 version: 1.0
 date_created: 2026-11-29
-date_updated: 2026-11-29
+date_updated: 2026-12-15
 owner: pgwatch maintainers
 status: implemented
 tags: [api, webserver, openapi]
@@ -99,18 +99,19 @@ All guarded routes answer `401` with a plain-text message when the token is miss
 expired. Error answers are plain text. The CORS middleware answers every `OPTIONS` request with
 `200` before the mux sees it, so `OPTIONS` is not a method of any route in the description. A
 method a handler does not accept answers `405`; that answer is not an operation and is not
-described.
+described. `login` is registered for `POST` only, so another method falls through to the UI
+handler; `liveness` and `readiness` answer any method.
 
 | Route | Methods | Request | Success | Other statuses |
 |---|---|---|---|---|
-| `login` | `POST` | `{"user","password"}` | `200`, the token as `text/plain` | `401` wrong credentials; `500` body not JSON |
-| `source` | `GET`, `POST` | `POST`: a `Source` | `GET` `200` array of `Source`; `POST` `201` | `409` source exists; `500` |
+| `login` | `POST` | `{"user","password"}` | `200`, the token as `text/plain` | `401` wrong credentials; `500` body not JSON. Credentials are checked only when the server has a user or a password |
+| `source` | `GET`, `POST` | `POST`: a `Source` | `GET` `200` array of `Source`; `POST` `201` | `400` invalid body or source; `409` source exists; `500` |
 | `source/{name}` | `GET`, `PUT`, `DELETE` | `PUT`: a `Source` whose `Name` equals `{name}` | `GET` `200` a `Source`; `PUT` `200`; `DELETE` `200` | `404` unknown name on `GET`; `400` invalid body or name mismatch on `PUT`; `500` |
 | `test-connect` | `POST` | the connection string as the raw body | `200`, empty | `400` with the connection error |
-| `metric` | `GET`, `POST` | `POST`: object of name to `Metric` | `GET` `200` object of name to `Metric`; `POST` `201` | `409` metric exists; `500` |
-| `metric/{name}` | `GET`, `PUT`, `DELETE` | `PUT`: a `Metric` | `200` | `404` on `GET`; `400` invalid body on `PUT`; `500` |
-| `preset` | `GET`, `POST` | `POST`: object of name to `Preset` | `GET` `200` object of name to `Preset`; `POST` `201` | `409` preset exists; `500` |
-| `preset/{name}` | `GET`, `PUT`, `DELETE` | `PUT`: a `Preset` | `200` | `404` on `GET`; `400` invalid body on `PUT`; `500` |
+| `metric` | `GET`, `POST` | `POST`: object of name to `Metric` | `GET` `200` object of name to `Metric`; `POST` `201` | `400` invalid body or empty object; `409` metric exists; `500` |
+| `metric/{name}` | `GET`, `PUT`, `DELETE` | `PUT`: a `Metric` | `200` | `404` unknown name on `GET` and `PUT`; `400` invalid body on `PUT`; `500` |
+| `preset` | `GET`, `POST` | `POST`: object of name to `Preset` | `GET` `200` object of name to `Preset`; `POST` `201` | `400` invalid body or empty object; `409` preset exists; `500` |
+| `preset/{name}` | `GET`, `PUT`, `DELETE` | `PUT`: a `Preset` | `200` | `404` unknown name on `GET` and `PUT`; `400` invalid body on `PUT`; `409` preset in use on `DELETE`; `500` |
 | `log` | `GET` | websocket upgrade | `101`, one text frame per log line | `400` not an upgrade request |
 | `liveness` | `GET` | none, no token | `200 {"status":"ok"}` | `503 {"status":"unavailable"}` |
 | `readiness` | `GET` | none, no token | `200 {"status":"ok"}` | `503 {"status":"busy"}` |
@@ -120,8 +121,8 @@ described.
 | Schema | Wire names and types |
 |---|---|
 | `Source` | `Name`, `Group`, `ConnStr`, `IncludePattern`, `ExcludePattern`, `PresetMetrics`, `PresetMetricsStandby`: string. `Kind`: one of `postgres`, `postgres-continuous-discovery`, `pgbouncer`, `pgpool`, `patroni`, `prometheus`, or empty. `IsEnabled`, `OnlyIfMaster`: boolean. `Metrics`, `MetricsStandby`: object of metric name to integer seconds, nullable. `CustomTags`: object of string to string, nullable. |
-| `Metric` | `SQLs`: object of PostgreSQL version number (as a string key) to SQL text. `InitSQL`, `NodeStatus`, `StorageName`, `Description`: string. `Gauges`: array of string, nullable. `IsInstanceLevel`: boolean. |
-| `Preset` | `Description`: string. `Metrics`: object of metric name to integer seconds. |
+| `Metric` | `SQLs`: object of PostgreSQL version number (as a string key) to SQL text, nullable. `InitSQL`, `NodeStatus`, `StorageName`, `Description`: string. `Gauges`: array of string, nullable. `IsInstanceLevel`: boolean. |
+| `Preset` | `Description`: string. `Metrics`: object of metric name to integer seconds, nullable. |
 
 The `Kind` list is `sources.Kinds` (`pkg/sources/types.go`). Objects are closed
 (`additionalProperties: false`) so that the test of REQ-007 notices a new field.
@@ -133,7 +134,9 @@ The `Kind` list is `sources.Kinds` (`pkg/sources/types.go`). Objects are closed
 - **AC-001**: `api/openapi.yaml` is a valid OpenAPI 3.1 document.
 - **AC-002**: For every `(path, method)` pair in the description, the server does not answer
   `404` or `405` to a well-formed request, and every status the server answers in the test is
-  listed for that pair.
+  listed for that pair. Every client error `errorAnswer` maps has a request that provokes it, and
+  every status the description lists has a request that answers it, except `401` (AC-005) and
+  answers that need a database or a shutdown.
 - **AC-003**: For every route registered by `Init` whose handler checks the method (all but
   `login`, `liveness` and `readiness`) and each of `GET`, `POST`, `PUT`, `DELETE` and `PATCH`,
   the server answers `405` exactly when the method is not in the description. A route

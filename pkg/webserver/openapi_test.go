@@ -81,8 +81,10 @@ func newAPIServer(t *testing.T, yamlSource sources.Source) *apiServer {
 			}
 			return srcs, nil
 		},
-		CreateSourceFunc: func(s sources.Source) error { return named(s.Name, sources.ErrSourceExists) },
-		UpdateSourceFunc: func(s sources.Source) error { return named(s.Name, nil) },
+		CreateSourceFunc: func(s sources.Source) error {
+			return named(s.Name, map[string]error{"exists": sources.ErrSourceExists, "invalid": invalidSource})
+		},
+		UpdateSourceFunc: func(s sources.Source) error { return named(s.Name, map[string]error{"invalid": invalidSource}) },
 		DeleteSourceFunc: func(name string) error { return named(name, nil) },
 	}
 	mrw := &testutil.MockMetricsReaderWriter{
@@ -94,18 +96,28 @@ func newAPIServer(t *testing.T, yamlSource sources.Source) *apiServer {
 				MetricDefs: metrics.MetricDefs{
 					"known": {SQLs: metrics.SQLs{11: "select 1", 14: "select 2"}, Gauges: []string{"*"}, Description: "d"},
 					"bare":  {SQLs: metrics.SQLs{11: "select 1"}},
+					"nosql": {},
 				},
 				PresetDefs: metrics.PresetDefs{
 					"known": {Description: "d", Metrics: metrics.MetricIntervals{"known": 60}},
+					"empty": {Description: "d"},
 				},
 			}, nil
 		},
-		CreateMetricFunc: func(n string, _ metrics.Metric) error { return named(n, metrics.ErrMetricExists) },
-		UpdateMetricFunc: func(n string, _ metrics.Metric) error { return named(n, nil) },
+		CreateMetricFunc: func(n string, _ metrics.Metric) error {
+			return named(n, map[string]error{"exists": metrics.ErrMetricExists})
+		},
+		UpdateMetricFunc: func(n string, _ metrics.Metric) error {
+			return named(n, map[string]error{"missing": metrics.ErrMetricNotFound})
+		},
 		DeleteMetricFunc: func(n string) error { return named(n, nil) },
-		CreatePresetFunc: func(n string, _ metrics.Preset) error { return named(n, metrics.ErrPresetExists) },
-		UpdatePresetFunc: func(n string, _ metrics.Preset) error { return named(n, nil) },
-		DeletePresetFunc: func(n string) error { return named(n, nil) },
+		CreatePresetFunc: func(n string, _ metrics.Preset) error {
+			return named(n, map[string]error{"exists": metrics.ErrPresetExists})
+		},
+		UpdatePresetFunc: func(n string, _ metrics.Preset) error {
+			return named(n, map[string]error{"missing": metrics.ErrPresetNotFound})
+		},
+		DeletePresetFunc: func(n string) error { return named(n, map[string]error{"inuse": metrics.ErrPresetInUse}) },
 	}
 	a.ready.Store(true)
 	srv, err := webserver.Init(ctx,
@@ -172,15 +184,15 @@ func apiCases() []apiCase {
 		{method: "GET", path: "/source", url: "/source", failRead: true, status: 500},
 		{method: "GET", path: "/source", url: "/source", noToken: true, status: 401},
 		{method: "POST", path: "/source", url: "/source", body: src, status: 201},
-		{method: "POST", path: "/source", url: "/source", body: `{"Name":"exists"}`, status: 409},
 		{method: "POST", path: "/source", url: "/source", body: `{"Name":"boom"}`, status: 500},
+		{method: "POST", path: "/source", url: "/source", body: `{"Name":"invalid"}`, status: 400},
 		{method: "GET", path: "/source/{name}", url: "/source/known", status: 200},
 		{method: "GET", path: "/source/{name}", url: "/source/from-yaml", status: 200},
-		{method: "GET", path: "/source/{name}", url: "/source/missing", status: 404},
 		{method: "GET", path: "/source/{name}", url: "/source/known", failRead: true, status: 500},
 		{method: "PUT", path: "/source/{name}", url: "/source/known", body: src, status: 200},
 		{method: "PUT", path: "/source/{name}", url: "/source/known", body: `{"Name":"other"}`, status: 400},
 		{method: "PUT", path: "/source/{name}", url: "/source/known", body: `not json`, status: 400},
+		{method: "PUT", path: "/source/{name}", url: "/source/invalid", body: `{"Name":"invalid"}`, status: 400},
 		{method: "PUT", path: "/source/{name}", url: "/source/boom", body: `{"Name":"boom"}`, status: 500},
 		{method: "DELETE", path: "/source/{name}", url: "/source/known", status: 200},
 		{method: "DELETE", path: "/source/{name}", url: "/source/missing", status: 200},
@@ -190,10 +202,11 @@ func apiCases() []apiCase {
 		{method: "GET", path: "/metric", url: "/metric", status: 200},
 		{method: "GET", path: "/metric", url: "/metric", failRead: true, status: 500},
 		{method: "POST", path: "/metric", url: "/metric", body: `{"new":` + metric + `}`, status: 201},
-		{method: "POST", path: "/metric", url: "/metric", body: `{"exists":` + metric + `}`, status: 409},
 		{method: "POST", path: "/metric", url: "/metric", body: `{"boom":` + metric + `}`, status: 500},
+		{method: "POST", path: "/metric", url: "/metric", body: `not json`, status: 400},
 		{method: "GET", path: "/metric/{name}", url: "/metric/known", status: 200},
 		{method: "GET", path: "/metric/{name}", url: "/metric/bare", status: 200},
+		{method: "GET", path: "/metric/{name}", url: "/metric/nosql", status: 200},
 		{method: "GET", path: "/metric/{name}", url: "/metric/missing", status: 404},
 		{method: "GET", path: "/metric/{name}", url: "/metric/known", failRead: true, status: 500},
 		{method: "PUT", path: "/metric/{name}", url: "/metric/known", body: metric, status: 200},
@@ -205,9 +218,10 @@ func apiCases() []apiCase {
 		{method: "GET", path: "/preset", url: "/preset", status: 200},
 		{method: "GET", path: "/preset", url: "/preset", failRead: true, status: 500},
 		{method: "POST", path: "/preset", url: "/preset", body: `{"new":` + preset + `}`, status: 201},
-		{method: "POST", path: "/preset", url: "/preset", body: `{"exists":` + preset + `}`, status: 409},
 		{method: "POST", path: "/preset", url: "/preset", body: `{"boom":` + preset + `}`, status: 500},
+		{method: "POST", path: "/preset", url: "/preset", body: `not json`, status: 400},
 		{method: "GET", path: "/preset/{name}", url: "/preset/known", status: 200},
+		{method: "GET", path: "/preset/{name}", url: "/preset/empty", status: 200},
 		{method: "GET", path: "/preset/{name}", url: "/preset/missing", status: 404},
 		{method: "GET", path: "/preset/{name}", url: "/preset/known", failRead: true, status: 500},
 		{method: "PUT", path: "/preset/{name}", url: "/preset/known", body: preset, status: 200},
@@ -221,7 +235,35 @@ func apiCases() []apiCase {
 		{method: "GET", path: "/readiness", url: "/readiness", noToken: true, status: 200},
 		{method: "GET", path: "/readiness", url: "/readiness", noToken: true, notReady: true, status: 503},
 	}
-	return cs
+	return append(cs, slices.Collect(maps.Values(sentinelCases()))...)
+}
+
+// sentinelCases holds a request that ends in each client error errorAnswer maps.
+func sentinelCases() map[error]apiCase {
+	return map[error]apiCase{
+		webserver.ErrInvalidJSON:  {method: "POST", path: "/source", url: "/source", body: `not json`, status: 400},
+		metrics.ErrInvalidMetric:  {method: "POST", path: "/metric", url: "/metric", body: `{}`, status: 400},
+		metrics.ErrInvalidPreset:  {method: "POST", path: "/preset", url: "/preset", body: `{}`, status: 400},
+		sources.ErrSourceNotFound: {method: "GET", path: "/source/{name}", url: "/source/missing", status: 404},
+		metrics.ErrMetricNotFound: {method: "PUT", path: "/metric/{name}", url: "/metric/missing", body: `{"SQLs":{"11":"select 1"}}`, status: 404},
+		metrics.ErrPresetNotFound: {method: "PUT", path: "/preset/{name}", url: "/preset/missing", body: `{"Metrics":{"known":60}}`, status: 404},
+		sources.ErrSourceExists:   {method: "POST", path: "/source", url: "/source", body: `{"Name":"exists"}`, status: 409},
+		metrics.ErrMetricExists:   {method: "POST", path: "/metric", url: "/metric", body: `{"exists":{"SQLs":{"11":"select 1"}}}`, status: 409},
+		metrics.ErrPresetExists:   {method: "POST", path: "/preset", url: "/preset", body: `{"exists":{"Metrics":{"known":60}}}`, status: 409},
+		metrics.ErrPresetInUse:    {method: "DELETE", path: "/preset/{name}", url: "/preset/inuse", status: 409},
+	}
+}
+
+// TestOpenAPISentinels fails when errorAnswer maps an error no case provokes,
+// so a new client error cannot skip the description.
+func TestOpenAPISentinels(t *testing.T) {
+	cases := sentinelCases()
+	for _, err := range webserver.ClientErrors() {
+		if err == webserver.ErrInvalidBody { // a body that cannot be read, not reachable over HTTP
+			continue
+		}
+		assert.Contains(t, cases, err, "no case answers %q", err)
+	}
 }
 
 // operations lists the (path, method) pairs of the description.
@@ -266,6 +308,11 @@ func checkKeys(t *testing.T, schema *openapi3.Schema, v any) {
 	case map[string]any:
 		if len(schema.Properties) > 0 {
 			assert.ElementsMatch(t, slices.Collect(maps.Keys(schema.Properties)), slices.Collect(maps.Keys(v)))
+			for k, p := range schema.Properties {
+				if e, ok := v[k]; ok {
+					checkKeys(t, p.Value, e)
+				}
+			}
 			return
 		}
 		if schema.AdditionalProperties.Schema != nil {
@@ -289,6 +336,7 @@ func TestOpenAPIDescription(t *testing.T) {
 			op := ops[c.method+" "+c.path]
 			require.NotNil(t, op, "the description has no such operation")
 			covered[c.method+" "+c.path] = true
+			covered[c.method+" "+c.path+" "+strconv.Itoa(c.status)] = true
 
 			res, body := api.do(t, c)
 			assert.Equal(t, c.status, res.StatusCode, string(body))
@@ -308,9 +356,17 @@ func TestOpenAPIDescription(t *testing.T) {
 		})
 	}
 
-	for k := range ops {
-		if k != "GET /log" { // the websocket is covered below
-			assert.True(t, covered[k], "no request for %s", k)
+	// 401 is covered by TestOpenAPIAuth; the rest needs a database or a shutdown
+	skip := []string{"POST /test-connect 200", "GET /liveness 503"}
+	for k, op := range ops {
+		if k == "GET /log" { // the websocket is covered below
+			continue
+		}
+		assert.True(t, covered[k], "no request for %s", k)
+		for st := range op.Responses.Map() {
+			if key := k + " " + st; st != "401" && !slices.Contains(skip, key) {
+				assert.True(t, covered[key], "no request answers %s", key)
+			}
 		}
 	}
 }
@@ -442,13 +498,12 @@ func TestOpenAPIKinds(t *testing.T) {
 	assert.Equal(t, want, doc.Components.Schemas["Source"].Value.Properties["Kind"].Value.Enum)
 }
 
-// named is the answer of a mock: the name "exists" and "boom" select an error.
-func named(name string, exists error) error {
-	switch name {
-	case "exists":
-		return exists
-	case "boom":
+var invalidSource = &sources.ValidationError{Field: "Kind", Message: "invalid kind"}
+
+// named is the answer of a mock: "boom" fails, a name in errs answers its error.
+func named(name string, errs map[string]error) error {
+	if name == "boom" {
 		return errBoom
 	}
-	return nil
+	return errs[name]
 }
