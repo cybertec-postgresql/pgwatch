@@ -45,7 +45,18 @@ type apiCase struct {
 	noToken      bool
 	notReady     bool
 	failRead     bool // the readers fail
+	header       map[string]string
 	status       int
+}
+
+// mcpHeader is what an MCP client sends; the token is the one of newAPIServer.
+func mcpHeader(kv ...string) map[string]string {
+	h := map[string]string{"Authorization": "Bearer tok", "Content-Type": "application/json",
+		"Accept": "application/json, text/event-stream"}
+	for i := 0; i+1 < len(kv); i += 2 {
+		h[kv[i]] = kv[i+1]
+	}
+	return h
 }
 
 func loadDoc(t *testing.T) *openapi3.T {
@@ -121,8 +132,8 @@ func newAPIServer(t *testing.T, yamlSource sources.Source) *apiServer {
 	}
 	a.ready.Store(true)
 	srv, err := webserver.Init(ctx,
-		webserver.CmdOpts{WebAddr: "127.0.0.1:0", WebUser: "admin", WebPassword: "admin"},
-		mrw, srw, readyFunc(a.ready.Load), withUI())
+		webserver.CmdOpts{WebAddr: "127.0.0.1:0", WebUser: "admin", WebPassword: "admin", WebMCPTokenFile: tokenFile(t, "tok")},
+		mrw, srw, readyFunc(a.ready.Load), withUI(), webserver.WithMCPReader(nopReader{}))
 	require.NoError(t, err)
 	a.Server = httptest.NewServer(srv.Handler)
 	t.Cleanup(a.Close)
@@ -146,6 +157,9 @@ func (a *apiServer) do(t *testing.T, c apiCase) (*http.Response, []byte) {
 	require.NoError(t, err)
 	if !c.noToken && a.token != "" {
 		req.Header.Set("Token", a.token)
+	}
+	for k, v := range c.header {
+		req.Header.Set(k, v)
 	}
 	res, err := a.Client().Do(req)
 	require.NoError(t, err)
@@ -234,6 +248,13 @@ func apiCases() []apiCase {
 		{method: "GET", path: "/liveness", url: "/liveness", noToken: true, status: 200},
 		{method: "GET", path: "/readiness", url: "/readiness", noToken: true, status: 200},
 		{method: "GET", path: "/readiness", url: "/readiness", noToken: true, notReady: true, status: 503},
+
+		{method: "POST", path: "/mcp", url: "/mcp", noToken: true, header: mcpHeader(), body: mcpInit, status: 200},
+		{method: "POST", path: "/mcp", url: "/mcp", noToken: true, header: mcpHeader(), body: `{"jsonrpc":"2.0","method":"notifications/initialized"}`, status: 202},
+		{method: "POST", path: "/mcp", url: "/mcp", noToken: true, header: mcpHeader(), body: `not json`, status: 400},
+		{method: "POST", path: "/mcp", url: "/mcp", noToken: true, header: mcpHeader("Accept", "application/json"), body: mcpInit, status: 400},
+		{method: "POST", path: "/mcp", url: "/mcp", noToken: true, header: mcpHeader("Origin", "https://evil.example"), body: mcpInit, status: 403},
+		{method: "POST", path: "/mcp", url: "/mcp", noToken: true, header: mcpHeader("Content-Type", "text/plain"), body: mcpInit, status: 415},
 	}
 	return append(cs, slices.Collect(maps.Values(sentinelCases()))...)
 }
@@ -357,7 +378,8 @@ func TestOpenAPIDescription(t *testing.T) {
 	}
 
 	// 401 is covered by TestOpenAPIAuth; the rest needs a database or a shutdown
-	skip := []string{"POST /test-connect 200", "GET /liveness 503"}
+	// and the endpoint off is in TestMCPRoute
+	skip := []string{"POST /test-connect 200", "GET /liveness 503", "POST /mcp 404"}
 	for k, op := range ops {
 		if k == "GET /log" { // the websocket is covered below
 			continue

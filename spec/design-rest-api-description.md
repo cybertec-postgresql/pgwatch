@@ -49,7 +49,7 @@ the catch-all registered after them.
 |---|---|
 | **Description** | The OpenAPI 3.1 document of this specification. |
 | **Wire name** | The JSON key a client sees. Today it is the Go field name. |
-| **Reserved name** | The first path segment of a REST route: `login`, `source`, `test-connect`, `metric`, `preset`, `log`, `liveness`, `readiness`. A UI served by pgwatch should not use one as a client route. |
+| **Reserved name** | The first path segment of a REST route: `login`, `source`, `test-connect`, `metric`, `preset`, `log`, `liveness`, `readiness`, `mcp`. A UI served by pgwatch should not use one as a client route. |
 | **Guarded route** | A route wrapped with `NewEnsureAuth`. |
 
 ---
@@ -70,7 +70,8 @@ the catch-all registered after them.
   empty `Kind`.
 - **REQ-005**: The security schemes are an API key named `Token` in the header and an API key
   named `Token` in the query. Both are accepted by every guarded route; the query form exists
-  for the websocket, which cannot set headers in a browser.
+  for the websocket, which cannot set headers in a browser. `mcp` has a bearer token of its own,
+  the content of `--web-mcp-token-file`, and is described with that scheme.
 - **REQ-006**: The description is written for the empty `--web-base-path`, and says so.
 - **REQ-007**: A test in `pkg/webserver` fails when the description and the handlers disagree
   (section 6). A new route, method, field or status cannot reach `v7` without a change to the
@@ -115,6 +116,7 @@ handler; `liveness` and `readiness` answer any method.
 | `log` | `GET` | websocket upgrade | `101`, one text frame per log line | `400` not an upgrade request |
 | `liveness` | `GET` | none, no token | `200 {"status":"ok"}` | `503 {"status":"unavailable"}` |
 | `readiness` | `GET` | none, no token | `200 {"status":"ok"}` | `503 {"status":"busy"}` |
+| `mcp` | `POST` | a JSON-RPC 2.0 message, MCP bearer token | `200` the JSON-RPC answer; `202` empty for a notification | `400` malformed message or `Accept`; `401` token; `403` foreign `Origin`; `404` endpoint off; `415` not JSON |
 
 ### 4.2 Schemas
 

@@ -9,7 +9,7 @@ info:
     Error answers are plain text.
 
     The first path segment of every route below is reserved: `login`, `source`,
-    `test-connect`, `metric`, `preset`, `log`, `liveness` and `readiness`. A UI
+    `test-connect`, `metric`, `preset`, `log`, `liveness`, `readiness` and `mcp`. A UI
     served by pgwatch should not use one of them as a client route.
 
     `OPTIONS` is answered with `200` by the CORS middleware before any route
@@ -33,6 +33,7 @@ tags:
   - name: metrics
   - name: presets
   - name: operations
+  - name: mcp
 paths:
   /login:
     post:
@@ -431,6 +432,44 @@ paths:
             text/plain:
               schema:
                 $ref: "#/components/schemas/Status"
+  /mcp:
+    post:
+      tags: [mcp]
+      operationId: mcp
+      summary: Model Context Protocol endpoint for coding agents
+      description: |
+        Stateless Streamable HTTP with JSON answers and read-only tools. It
+        answers `404` unless the server runs with `--web-mcp-token-file` and a
+        PostgreSQL sink. The token is its own, not the one from `login`. A
+        request with a foreign `Origin` is refused.
+      security:
+        - McpBearer: []
+      requestBody:
+        required: true
+        description: A JSON-RPC 2.0 message. `Accept` must name both `application/json` and `text/event-stream`.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JSONRPCMessage"
+      responses:
+        "200":
+          description: The JSON-RPC answer to a request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JSONRPCMessage"
+        "202":
+          description: A notification or an answer was accepted. The body is empty.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "415":
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     TokenHeader:
@@ -443,6 +482,10 @@ components:
       in: query
       name: Token
       description: The token from `login`, for clients that cannot set headers.
+    McpBearer:
+      type: http
+      scheme: bearer
+      description: The content of `--web-mcp-token-file`.
   parameters:
     Name:
       name: name
@@ -474,6 +517,10 @@ components:
         status:
           type: string
           enum: [ok, unavailable, busy]
+    JSONRPCMessage:
+      description: A JSON-RPC 2.0 message, as the Model Context Protocol defines it.
+      type: object
+      required: [jsonrpc]
     MetricIntervals:
       description: Metric name to the collection interval in seconds. `null` when unset.
       type: [object, "null"]
