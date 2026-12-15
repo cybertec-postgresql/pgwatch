@@ -1,7 +1,6 @@
 package sinks
 
 import (
-	"os"
 	"testing"
 
 	"github.com/cybertec-postgresql/pgwatch/v7/internal/testutil"
@@ -10,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The PostgreSQL sink layout is a public contract, see spec/oss-postgres-sink-layout.md.
+// The PostgreSQL sink layout is a public contract, stable within a major version.
 // A change to it must update the golden values below in the same pull request.
 
 const layoutProbeMetric = "layout_probe"
@@ -41,10 +40,12 @@ var (
 		},
 	}
 
-	layoutAdminKeys = map[string]string{
-		"all_distinct_dbname_metrics": "PRIMARY KEY (dbname, metric)",
-		"config":                      "PRIMARY KEY (key)",
-		"migration":                   "PRIMARY KEY (id)",
+	layoutAdminConstraints = map[string][]string{
+		"storage_schema_type":         {"CHECK ((schema_type = ANY (ARRAY['postgres'::text, 'timescale'::text])))"},
+		"all_distinct_dbname_metrics": {"PRIMARY KEY (dbname, metric)"},
+		"config":                      {"PRIMARY KEY (key)"},
+		"metrics_template":            {"CHECK (false)"},
+		"migration":                   {"PRIMARY KEY (id)"},
 	}
 
 	layoutMetricColumns = []string{
@@ -56,24 +57,24 @@ var (
 )
 
 type sinkLayout struct {
-	SchemaType   string
-	Schemas      []string
-	AdminColumns map[string][]string
-	AdminKeys    map[string]string
-	MetricColumn []string
-	MetricNote   string
-	PartitionKey string   // storage type postgres
-	Dimensions   []string // storage type timescale
+	SchemaType       string
+	Schemas          []string
+	AdminColumns     map[string][]string
+	AdminConstraints map[string][]string // primary keys and checks
+	MetricColumn     []string
+	MetricNote       string
+	PartitionKey     string   // storage type postgres
+	Dimensions       []string // storage type timescale
 }
 
 func goldenSinkLayout(schemaType string) sinkLayout {
 	l := sinkLayout{
-		SchemaType:   schemaType,
-		Schemas:      layoutSchemas,
-		AdminColumns: layoutAdminColumns,
-		AdminKeys:    layoutAdminKeys,
-		MetricColumn: layoutMetricColumns,
-		MetricNote:   "pgwatch-generated-metric-lvl",
+		SchemaType:       schemaType,
+		Schemas:          layoutSchemas,
+		AdminColumns:     layoutAdminColumns,
+		AdminConstraints: layoutAdminConstraints,
+		MetricColumn:     layoutMetricColumns,
+		MetricNote:       "pgwatch-generated-metric-lvl",
 	}
 	if schemaType == "timescale" {
 		l.Dimensions = []string{"time"}
@@ -108,21 +109,23 @@ func readSinkLayout(t *testing.T, conn *pgx.Conn) sinkLayout {
 	}
 
 	l.AdminColumns = make(map[string][]string)
+	tables := make([]string, 0, len(layoutAdminColumns))
 	for table := range layoutAdminColumns {
 		l.AdminColumns[table] = columns("admin", table)
+		tables = append(tables, table)
 	}
 	l.MetricColumn = columns("public", layoutProbeMetric)
 
-	l.AdminKeys = make(map[string]string)
+	l.AdminConstraints = make(map[string][]string)
 	rows, err := conn.Query(ctx, `SELECT c.relname::text, pg_get_constraintdef(k.oid)
 		FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
-		WHERE k.contype = 'p' AND c.relnamespace = 'admin'::regnamespace AND c.relname = ANY($1)`,
-		[]string{"storage_schema_type", "all_distinct_dbname_metrics", "config", "metrics_template", "migration"})
+		WHERE k.contype IN ('p', 'c') AND c.relnamespace = 'admin'::regnamespace AND c.relname = ANY($1)
+		ORDER BY 1, 2`, tables)
 	r.NoError(err)
 	for rows.Next() {
 		var table, def string
 		r.NoError(rows.Scan(&table, &def))
-		l.AdminKeys[table] = def
+		l.AdminConstraints[table] = append(l.AdminConstraints[table], def)
 	}
 	r.NoError(rows.Err())
 
@@ -141,48 +144,48 @@ func readSinkLayout(t *testing.T, conn *pgx.Conn) sinkLayout {
 	return l
 }
 
+// assertSinkLayout bootstraps an empty sink and compares it with the golden layout.
+// With migrate, the probe table exists before the full migration chain runs, so
+// migrations that rewrite metric tables are covered too.
 func assertSinkLayout(t *testing.T, connStr, schemaType string, migrate bool) {
 	t.Helper()
 	r := require.New(t)
 
 	mig, err := NewPostgresSinkMigrator(ctx, connStr)
 	r.NoError(err)
+	pgw := mig.(*PostgresWriter)
+	defer pgw.sinkDb.Close()
 	conn, err := pgx.Connect(ctx, connStr)
 	r.NoError(err)
 	defer conn.Close(ctx)
 
 	if migrate {
 		simulatePreV6Migration(t, conn)
+		if schemaType == "timescale" {
+			r.NoError(pgw.EnsureMetricDummy(layoutProbeMetric))
+		} else {
+			oldSchemaMetricTable(t, conn, layoutProbeMetric) // pre-01409 layout
+		}
 		r.NoError(mig.Migrate())
 	}
-	r.NoError(mig.(*PostgresWriter).EnsureMetricDummy(layoutProbeMetric))
+	r.NoError(pgw.EnsureMetricDummy(layoutProbeMetric))
 
 	r.Equal(goldenSinkLayout(schemaType), readSinkLayout(t, conn))
 }
 
-func skipLayoutTest(t *testing.T) {
-	if os.Getenv("PGWATCH_TEST_SKIP_MIGRATION") != "" {
-		t.Skip("sink integration test skipped via PGWATCH_TEST_SKIP_MIGRATION")
-	}
-}
-
-func TestSinkLayout_Postgres(t *testing.T) {
-	skipLayoutTest(t)
+func postgresConnStr(t *testing.T) string {
 	pgContainer, tearDown, err := testutil.SetupPostgresContainer()
 	require.NoError(t, err)
-	defer tearDown()
-
+	t.Cleanup(tearDown)
 	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
 	require.NoError(t, err)
-	assertSinkLayout(t, connStr, "postgres", false)
+	return connStr
 }
 
-func TestSinkLayout_Timescale(t *testing.T) {
-	skipLayoutTest(t)
+func timescaleConnStr(t *testing.T) string {
 	tsContainer, tearDown, err := testutil.SetupTimescaleContainer()
 	require.NoError(t, err)
-	defer tearDown()
-
+	t.Cleanup(tearDown)
 	connStr, err := tsContainer.ConnectionString(ctx, "sslmode=disable")
 	require.NoError(t, err)
 	conn, err := pgx.Connect(ctx, connStr)
@@ -191,17 +194,21 @@ func TestSinkLayout_Timescale(t *testing.T) {
 	// the extension must exist before bootstrap so admin.storage_schema_type becomes 'timescale'
 	_, err = conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS timescaledb`)
 	require.NoError(t, err)
-
-	assertSinkLayout(t, connStr, "timescale", false)
+	return connStr
 }
 
-func TestSinkLayout_AfterMigrate(t *testing.T) {
-	skipLayoutTest(t)
-	pgContainer, tearDown, err := testutil.SetupPostgresContainer()
-	require.NoError(t, err)
-	defer tearDown()
+func TestSinkLayout_Postgres(t *testing.T) {
+	assertSinkLayout(t, postgresConnStr(t), "postgres", false)
+}
 
-	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
-	assertSinkLayout(t, connStr, "postgres", true)
+func TestSinkLayout_Timescale(t *testing.T) {
+	assertSinkLayout(t, timescaleConnStr(t), "timescale", false)
+}
+
+func TestSinkLayout_PostgresAfterMigrate(t *testing.T) {
+	assertSinkLayout(t, postgresConnStr(t), "postgres", true)
+}
+
+func TestSinkLayout_TimescaleAfterMigrate(t *testing.T) {
+	assertSinkLayout(t, timescaleConnStr(t), "timescale", true)
 }
