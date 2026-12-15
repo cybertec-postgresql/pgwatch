@@ -13,6 +13,7 @@ pgwatch ships a preset per managed PostgreSQL provider that uses only the metric
 | Amazon Aurora PostgreSQL-compatible | `rds` | No | Yes | Some PostgreSQL metrics are missing compared to standard RDS. |
 | Azure Database for PostgreSQL | `azure` | No | Yes | OS metrics available via [Grafana Azure Monitor data source](https://grafana.com/docs/grafana/latest/datasources/azuremonitor/). Some file-access functions (e.g. for `wal_size`) are whitelisted. `pg_stat_statements` is **not** activated by default — enable it manually or via the API. |
 | Aiven for PostgreSQL | _provider-specific setup_ | No | Yes | See the [Aiven developer documentation](https://aiven.io/docs/products/postgresql/howto/monitor-with-pgwatch2). |
+| Prisma Postgres | `exhaustive_no_python` | No | Yes | `pg_stat_statements` is preloaded; run `CREATE EXTENSION pg_stat_statements;` once to activate it. |
 
 ## Common caveats across providers
 
