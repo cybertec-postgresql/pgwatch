@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -568,6 +569,39 @@ func TestYAMLEnvRefsAndWrites(t *testing.T) {
 	t.Run("create with existing expanded name", func(t *testing.T) {
 		yamlrw, _ := setup(t)
 		assert.ErrorIs(t, yamlrw.CreateSource(sources.Source{Name: "expanded_name"}), sources.ErrSourceExists)
+	})
+
+	t.Run("copies reuse the conn_str reference", func(t *testing.T) {
+		yamlrw, content := setup(t)
+		dbs, err := yamlrw.GetSources()
+		assert.NoError(t, err)
+		md := dbs[0]
+		md.Name = "copy"
+		assert.NoError(t, yamlrw.CreateSource(md))
+		md.Name = "upserted"
+		assert.NoError(t, yamlrw.UpdateSource(md))
+		assert.Equal(t, 3, strings.Count(content(), "conn_str: $PGW_TEST_CONNSTR"))
+		assert.NotContains(t, content(), "secret")
+	})
+
+	t.Run("line breaks stripped by the client keep the reference", func(t *testing.T) {
+		t.Setenv("PGW_TEST_CONNSTR", "postgresql://user:secret@localhost/expanded\r\n")
+		yamlrw, content := setup(t)
+		md := sources.Source{Name: "expanded_name", ConnStr: "postgresql://user:secret@localhost/expanded"}
+		assert.NoError(t, yamlrw.UpdateSource(md))
+		md.Name = "copy"
+		assert.NoError(t, yamlrw.CreateSource(md))
+		assert.Equal(t, 2, strings.Count(content(), "conn_str: $PGW_TEST_CONNSTR"))
+		assert.NotContains(t, content(), "secret")
+	})
+
+	t.Run("writes refuse names duplicated after expansion", func(t *testing.T) {
+		t.Setenv("PGW_TEST_NAME", "plain")
+		yamlrw, content := setup(t)
+		assert.ErrorContains(t, yamlrw.CreateSource(sources.Source{Name: "new"}), "duplicate")
+		assert.ErrorContains(t, yamlrw.UpdateSource(sources.Source{Name: "plain"}), "duplicate")
+		assert.ErrorContains(t, yamlrw.DeleteSource("plain"), "duplicate")
+		assert.YAMLEq(t, yamlContent, content())
 	})
 
 	t.Run("new references are rejected", func(t *testing.T) {

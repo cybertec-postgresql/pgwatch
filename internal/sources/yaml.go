@@ -59,7 +59,7 @@ func (fcr *fileSourcesReaderWriter) UpdateSource(md Source) error {
 			return fcr.writeSources(dbs)
 		}
 	}
-	if md, err = keepEnvRefs(Source{}, md); err != nil {
+	if md, err = keepEnvRefs(connStrRef(dbs, md.ConnStr), md); err != nil {
 		return err
 	}
 	dbs = append(dbs, md)
@@ -80,7 +80,7 @@ func (fcr *fileSourcesReaderWriter) CreateSource(md Source) error {
 			return ErrSourceExists
 		}
 	}
-	if md, err = keepEnvRefs(Source{}, md); err != nil {
+	if md, err = keepEnvRefs(connStrRef(dbs, md.ConnStr), md); err != nil {
 		return err
 	}
 	dbs = append(dbs, md)
@@ -135,6 +135,14 @@ func (fcr *fileSourcesReaderWriter) getSources(expand bool) (dbs Sources, err er
 	if err != nil {
 		return nil, err
 	}
+	if !expand { // names must be unique after expansion
+		expanded := slices.Clone(dbs)
+		for i := range expanded {
+			expanded[i] = fcr.expandEnvVars(expanded[i])
+		}
+		_, err = expanded.Validate()
+		return dbs, err
+	}
 	return dbs.Validate()
 }
 
@@ -163,13 +171,30 @@ func envRefFields(md *Source) []*string {
 		&md.ExcludePattern, &md.PresetMetrics, &md.PresetMetricsStandby}
 }
 
+var lineBreaks = strings.NewReplacer("\r", "", "\n", "")
+
+// expandsTo ignores line breaks, the web UI's text inputs strip them
+func expandsTo(ref, value string) bool {
+	return strings.HasPrefix(ref, "$") && lineBreaks.Replace(os.ExpandEnv(ref)) == lineBreaks.Replace(value)
+}
+
+// connStrRef finds the stored reference behind connStr, so copies of a source don't persist its secret
+func connStrRef(dbs Sources, connStr string) Source {
+	for _, db := range dbs {
+		if connStr != "" && expandsTo(db.ConnStr, connStr) {
+			return Source{ConnStr: db.ConnStr}
+		}
+	}
+	return Source{}
+}
+
 // keepEnvRefs restores the env var references of the stored source in md and rejects new ones
 func keepEnvRefs(stored, md Source) (Source, error) {
 	refs := envRefFields(&stored)
 	for i, f := range envRefFields(&md) {
 		ref := *refs[i]
 		switch {
-		case strings.HasPrefix(ref, "$") && *f == os.ExpandEnv(ref):
+		case expandsTo(ref, *f):
 			*f = ref
 		case strings.HasPrefix(*f, "$") && *f != ref:
 			return md, ErrEnvVarRef
