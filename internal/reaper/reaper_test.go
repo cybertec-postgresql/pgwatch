@@ -370,6 +370,46 @@ func TestReaper_Ready(t *testing.T) {
 	a.True(r.Ready())
 }
 
+type mockOK struct{}
+
+func (mockOK) SyncMetric(string, string, sinks.SyncOp) error { return nil }
+func (mockOK) Write(metrics.MeasurementEnvelope) error       { return nil }
+
+func TestReaper_LastGather(t *testing.T) {
+	a := assert.New(t)
+	ctx := log.WithLogger(t.Context(), log.NewNoopLogger())
+	r := newReaper(ctx, &cmdopts.Options{})
+	// No successful gather yet: zero time.
+	a.True(r.LastGather().IsZero())
+	// A successful store updates it.
+	before := time.Now()
+	r.lastGather.Store(before.UnixNano())
+	a.False(r.LastGather().IsZero())
+	a.WithinDuration(before, r.LastGather(), time.Millisecond)
+}
+
+func TestReaper_WriteMeasurementsUpdatesLastGather(t *testing.T) {
+	a := assert.New(t)
+	ctx, cancel := context.WithCancel(log.WithLogger(t.Context(), log.NewNoopLogger()))
+	defer cancel()
+	r := newReaper(ctx, &cmdopts.Options{SinksWriter: mockOK{}})
+	go r.WriteMeasurements(ctx)
+	r.measurementCh <- metrics.MeasurementEnvelope{DBName: "db", MetricName: "m", Data: metrics.Measurements{metrics.Measurement{}}}
+	a.Eventually(func() bool { return !r.LastGather().IsZero() }, time.Second, 5*time.Millisecond)
+}
+
+func TestReaper_WriteMeasurementsKeepsLastGatherOnError(t *testing.T) {
+	a := assert.New(t)
+	ctx, cancel := context.WithCancel(log.WithLogger(t.Context(), log.NewNoopLogger()))
+	defer cancel()
+	var we mockErr = "write error"
+	r := newReaper(ctx, &cmdopts.Options{SinksWriter: we})
+	go r.WriteMeasurements(ctx)
+	r.measurementCh <- metrics.MeasurementEnvelope{DBName: "db", MetricName: "m", Data: metrics.Measurements{metrics.Measurement{}}}
+	// A failed write must not advance the last-gather timestamp.
+	a.Never(func() bool { return !r.LastGather().IsZero() }, 100*time.Millisecond, 10*time.Millisecond)
+}
+
 func TestReaper_WriteInstanceDown(t *testing.T) {
 	a := assert.New(t)
 	ctx := log.WithLogger(t.Context(), log.NewNoopLogger())

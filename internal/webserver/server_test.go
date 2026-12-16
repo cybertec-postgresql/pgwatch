@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	jsoniter "github.com/json-iterator/go"
 
@@ -23,6 +24,10 @@ type ReadyBool bool
 
 func (ready *ReadyBool) Ready() bool {
 	return bool(*ready)
+}
+
+func (ready *ReadyBool) LastGather() time.Time {
+	return time.Time{}
 }
 
 func TestWebDisableOpt(t *testing.T) {
