@@ -153,6 +153,9 @@ func (rw *RPCWriter) Write(msg metrics.MeasurementEnvelope) error {
 
 // SyncMetric synchronizes a metric and monitored source with the remote server
 func (rw *RPCWriter) SyncMetric(sourceName, metricName string, op SyncOp) error {
+	if op == AddOp && metricName == "" {
+		return nil
+	}
 	syncReq := &pb.SyncReq{
 		DBName:     sourceName,
 		MetricName: metricName,
