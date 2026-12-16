@@ -131,6 +131,8 @@ func TestHandleSources(t *testing.T) {
 			resp := w.Result()
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, _ := io.ReadAll(resp.Body)
+			assert.Contains(t, string(body), sources.ErrEnvVarRef.Error())
 		})
 
 		t.Run("CreateFailure", func(t *testing.T) {
@@ -402,6 +404,8 @@ func TestHandleSourceItem(t *testing.T) {
 			resp := w.Result()
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, _ := io.ReadAll(resp.Body)
+			assert.Contains(t, string(body), sources.ErrEnvVarRef.Error())
 		})
 
 		t.Run("UpdateError", func(t *testing.T) {
