@@ -42,6 +42,9 @@ func (s *WebUIServer) handleSources(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, sources.ErrSourceExists) {
 				status = http.StatusConflict
 			}
+			if errors.Is(err, sources.ErrEnvVarRef) {
+				status = http.StatusBadRequest
+			}
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -169,7 +172,11 @@ func (s *WebUIServer) updateSourceByName(w http.ResponseWriter, r *http.Request,
 	}
 
 	if err := s.sourcesReaderWriter.UpdateSource(md); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		status := http.StatusInternalServerError
+		if errors.Is(err, sources.ErrEnvVarRef) {
+			status = http.StatusBadRequest
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 

@@ -41,3 +41,5 @@ config files for example.
       conn_str: $MY_VERY_SECRET_CONN_STR
       ...
     ```
+    Such references can only be written in the file itself. The REST API and the web UI
+    reject new values starting with `$` and keep existing references when they rewrite the file.

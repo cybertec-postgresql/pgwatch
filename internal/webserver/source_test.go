@@ -117,6 +117,24 @@ func TestHandleSources(t *testing.T) {
 			assert.Contains(t, string(body), "source already exists")
 		})
 
+		t.Run("EnvVarRef", func(t *testing.T) {
+			mock := &testutil.MockSourcesReaderWriter{
+				CreateSourceFunc: func(sources.Source) error {
+					return sources.ErrEnvVarRef
+				},
+			}
+			ts := newTestSourceServer(mock)
+			b, _ := jsoniter.ConfigFastest.Marshal(sources.Source{Name: "bar", Group: "$PGPASSWORD"})
+			r := httptest.NewRequest(http.MethodPost, "/source", bytes.NewReader(b))
+			w := httptest.NewRecorder()
+			ts.handleSources(w, r)
+			resp := w.Result()
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, _ := io.ReadAll(resp.Body)
+			assert.Contains(t, string(body), sources.ErrEnvVarRef.Error())
+		})
+
 		t.Run("CreateFailure", func(t *testing.T) {
 			mock := &testutil.MockSourcesReaderWriter{
 				CreateSourceFunc: func(sources.Source) error {
@@ -370,6 +388,24 @@ func TestHandleSourceItem(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)
 			assert.Contains(t, string(body), "invalid JSON format")
+		})
+
+		t.Run("EnvVarRef", func(t *testing.T) {
+			mock := &testutil.MockSourcesReaderWriter{
+				UpdateSourceFunc: func(sources.Source) error {
+					return sources.ErrEnvVarRef
+				},
+			}
+			ts := newTestSourceServer(mock)
+			b, _ := jsoniter.ConfigFastest.Marshal(sources.Source{Name: "test-source", Group: "$PGPASSWORD"})
+			r := newSourceItemRequest(http.MethodPut, "test-source", bytes.NewReader(b))
+			w := httptest.NewRecorder()
+			ts.handleSourceItem(w, r)
+			resp := w.Result()
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, _ := io.ReadAll(resp.Body)
+			assert.Contains(t, string(body), sources.ErrEnvVarRef.Error())
 		})
 
 		t.Run("UpdateError", func(t *testing.T) {

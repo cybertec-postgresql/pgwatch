@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -502,4 +503,125 @@ func TestYAML_PrometheusSourceRoundTrip(t *testing.T) {
 	a.Contains(src.Metrics, "pg_stat_activity_count")
 	a.Equal(30, src.Metrics["pg_stat_activity_count"])
 	a.Equal("production", src.CustomTags["env"])
+}
+
+func TestYAMLEnvRefsAndWrites(t *testing.T) {
+	const yamlContent = `
+- name: $PGW_TEST_NAME
+  group: $PGW_TEST_GROUP
+  conn_str: $PGW_TEST_CONNSTR
+- name: plain
+  conn_str: postgresql://localhost/plain
+`
+	t.Setenv("PGW_TEST_NAME", "expanded_name")
+	t.Setenv("PGW_TEST_GROUP", "expanded_group")
+	t.Setenv("PGW_TEST_CONNSTR", "postgresql://user:secret@localhost/expanded")
+	t.Setenv("PGW_TEST_SECRET", "secret")
+
+	setup := func(t *testing.T) (sources.ReaderWriter, func() string) {
+		tmpFile := filepath.Join(t.TempDir(), "sources.yaml")
+		assert.NoError(t, os.WriteFile(tmpFile, []byte(yamlContent), 0644))
+		yamlrw, err := sources.NewYAMLSourcesReaderWriter(ctx, tmpFile)
+		assert.NoError(t, err)
+		return yamlrw, func() string {
+			data, err := os.ReadFile(tmpFile)
+			assert.NoError(t, err)
+			return string(data)
+		}
+	}
+
+	t.Run("writes keep references of untouched sources", func(t *testing.T) {
+		yamlrw, content := setup(t)
+		assert.NoError(t, yamlrw.CreateSource(sources.Source{Name: "new", ConnStr: "postgresql://localhost/new"}))
+		assert.NoError(t, yamlrw.UpdateSource(sources.Source{Name: "plain", ConnStr: "postgresql://localhost/changed"}))
+		assert.NoError(t, yamlrw.DeleteSource("new"))
+		assert.Contains(t, content(), "name: $PGW_TEST_NAME")
+		assert.Contains(t, content(), "group: $PGW_TEST_GROUP")
+		assert.Contains(t, content(), "conn_str: $PGW_TEST_CONNSTR")
+		assert.NotContains(t, content(), "secret")
+	})
+
+	t.Run("update keeps references of unchanged fields", func(t *testing.T) {
+		yamlrw, content := setup(t)
+		dbs, err := yamlrw.GetSources()
+		assert.NoError(t, err)
+		md := dbs[0] // as REST returns it: expanded
+		md.Group = "changed_group"
+		assert.NoError(t, yamlrw.UpdateSource(md))
+		assert.Contains(t, content(), "name: $PGW_TEST_NAME")
+		assert.Contains(t, content(), "group: changed_group")
+		assert.Contains(t, content(), "conn_str: $PGW_TEST_CONNSTR")
+		assert.NotContains(t, content(), "secret")
+
+		dbs, err = yamlrw.GetSources()
+		assert.NoError(t, err)
+		assert.Len(t, dbs, 2)
+		assert.Equal(t, "changed_group", dbs[0].Group)
+		assert.Equal(t, "postgresql://user:secret@localhost/expanded", dbs[0].ConnStr)
+	})
+
+	t.Run("delete by expanded name", func(t *testing.T) {
+		yamlrw, content := setup(t)
+		assert.NoError(t, yamlrw.DeleteSource("expanded_name"))
+		assert.NotContains(t, content(), "PGW_TEST")
+	})
+
+	t.Run("create with existing expanded name", func(t *testing.T) {
+		yamlrw, _ := setup(t)
+		assert.ErrorIs(t, yamlrw.CreateSource(sources.Source{Name: "expanded_name"}), sources.ErrSourceExists)
+	})
+
+	t.Run("copies reuse the conn_str reference", func(t *testing.T) {
+		yamlrw, content := setup(t)
+		dbs, err := yamlrw.GetSources()
+		assert.NoError(t, err)
+		md := dbs[0]
+		md.Name = "copy"
+		assert.NoError(t, yamlrw.CreateSource(md))
+		md.Name = "upserted"
+		assert.NoError(t, yamlrw.UpdateSource(md))
+		assert.Equal(t, 3, strings.Count(content(), "conn_str: $PGW_TEST_CONNSTR"))
+		assert.NotContains(t, content(), "secret")
+	})
+
+	t.Run("line breaks stripped by the client keep the reference", func(t *testing.T) {
+		t.Setenv("PGW_TEST_CONNSTR", "postgresql://user:secret@localhost/expanded\r\n")
+		yamlrw, content := setup(t)
+		md := sources.Source{Name: "expanded_name", ConnStr: "postgresql://user:secret@localhost/expanded"}
+		assert.NoError(t, yamlrw.UpdateSource(md))
+		md.Name = "copy"
+		assert.NoError(t, yamlrw.CreateSource(md))
+		assert.Equal(t, 2, strings.Count(content(), "conn_str: $PGW_TEST_CONNSTR"))
+		assert.NotContains(t, content(), "secret")
+	})
+
+	t.Run("writes refuse names duplicated after expansion", func(t *testing.T) {
+		t.Setenv("PGW_TEST_NAME", "plain")
+		yamlrw, content := setup(t)
+		assert.ErrorContains(t, yamlrw.CreateSource(sources.Source{Name: "new"}), "duplicate")
+		assert.ErrorContains(t, yamlrw.UpdateSource(sources.Source{Name: "plain"}), "duplicate")
+		assert.ErrorContains(t, yamlrw.DeleteSource("plain"), "duplicate")
+		assert.YAMLEq(t, yamlContent, content())
+	})
+
+	t.Run("new references are rejected", func(t *testing.T) {
+		yamlrw, content := setup(t)
+		for _, md := range []sources.Source{
+			{Name: "new", Group: "$PGW_TEST_SECRET"},
+			{Name: "new", ConnStr: "${PGW_UNSET_VAR}postgresql://attacker/x?password=${PGW_TEST_SECRET}"},
+			{Name: "$PGW_TEST_SECRET"},
+			{Name: "new", Kind: "$PGW_TEST_SECRET"},
+			{Name: "new", IncludePattern: "$PGW_TEST_SECRET"},
+			{Name: "new", ExcludePattern: "$PGW_TEST_SECRET"},
+			{Name: "new", PresetMetrics: "$PGW_TEST_SECRET"},
+			{Name: "new", PresetMetricsStandby: "$PGW_TEST_SECRET"},
+		} {
+			assert.ErrorIs(t, yamlrw.CreateSource(md), sources.ErrEnvVarRef)
+			assert.ErrorIs(t, yamlrw.UpdateSource(md), sources.ErrEnvVarRef)
+		}
+		// existing sources, the second one borrowing another field's reference
+		assert.ErrorIs(t, yamlrw.UpdateSource(sources.Source{Name: "plain", Group: "$PGW_TEST_CONNSTR"}), sources.ErrEnvVarRef)
+		assert.ErrorIs(t, yamlrw.UpdateSource(sources.Source{Name: "expanded_name", Group: "$PGW_TEST_CONNSTR"}), sources.ErrEnvVarRef)
+		assert.YAMLEq(t, yamlContent, content())
+	})
 }
