@@ -2393,6 +2393,7 @@
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">postgres</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="nt">conn_str</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$PROD_APP_CONN_STR</span>
 </span></code></pre></div>
+<p>A value is expanded only when it starts with <code>$</code> and only when it was written in the file. The REST API and the web UI reject new values starting with <code>$</code>, and keep existing references when they rewrite the file. They still return the resolved values.</p>
 <h2 id="verifying-the-configuration">Verifying the configuration</h2>
 <p>List the sources pgwatch has loaded:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Token: </span><span class="nv">$TOKEN</span><span class="s2">"</span><span class="w"> </span>http://localhost:8080/source<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span><span class="s1">'.[].Name'</span>

@@ -15,7 +15,7 @@
 
 
 
-<script>var goVersion = "go1.26.11";</script>
+<script>var goVersion = "go1.26.12";</script>
 <script src="/devel/godoc/lib/godoc/godocs.js" defer></script>
 
 </head>
@@ -126,6 +126,12 @@ At the moment, sources definitions support two storages:
 			
 				
 				<dd><a href="#VersionToInt">func VersionToInt(version string) (v int)</a></dd>
+			
+				
+				<dd><a href="#envRefFields">func envRefFields(md *Source) []*string</a></dd>
+			
+				
+				<dd><a href="#expandsTo">func expandsTo(ref, value string) bool</a></dd>
 			
 				
 				<dd><a href="#getTransport">func getTransport(conf HostConfig) (*tls.Config, error)</a></dd>
@@ -337,6 +343,12 @@ At the moment, sources definitions support two storages:
 				
 				<dd><a href="#Source">type Source</a></dd>
 				
+					
+					<dd>&nbsp; &nbsp; <a href="#connStrRef">func connStrRef(dbs Sources, connStr string) Source</a></dd>
+				
+					
+					<dd>&nbsp; &nbsp; <a href="#keepEnvRefs">func keepEnvRefs(stored, md Source) (Source, error)</a></dd>
+				
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#Source.Clone">func (s *Source) Clone() *Source</a></dd>
@@ -441,10 +453,10 @@ At the moment, sources definitions support two storages:
 					<dd>&nbsp; &nbsp; <a href="#fileSourcesReaderWriter.expandEnvVars">func (fcr *fileSourcesReaderWriter) expandEnvVars(md Source) Source</a></dd>
 				
 					
-					<dd>&nbsp; &nbsp; <a href="#fileSourcesReaderWriter.getSources">func (fcr *fileSourcesReaderWriter) getSources() (dbs Sources, err error)</a></dd>
+					<dd>&nbsp; &nbsp; <a href="#fileSourcesReaderWriter.getSources">func (fcr *fileSourcesReaderWriter) getSources(expand bool) (dbs Sources, err error)</a></dd>
 				
 					
-					<dd>&nbsp; &nbsp; <a href="#fileSourcesReaderWriter.loadSourcesFromFile">func (fcr *fileSourcesReaderWriter) loadSourcesFromFile(configFilePath string) (dbs Sources, err error)</a></dd>
+					<dd>&nbsp; &nbsp; <a href="#fileSourcesReaderWriter.loadSourcesFromFile">func (fcr *fileSourcesReaderWriter) loadSourcesFromFile(configFilePath string, expand bool) (dbs Sources, err error)</a></dd>
 				
 					
 					<dd>&nbsp; &nbsp; <a href="#fileSourcesReaderWriter.writeSources">func (fcr *fileSourcesReaderWriter) writeSources(mds Sources) error</a></dd>
@@ -526,6 +538,9 @@ At the moment, sources definitions support two storages:
 )</pre>
 			
 				
+				<pre>var <span id="ErrEnvVarRef">ErrEnvVarRef</span> = <a href="https://pkg.go.dev/errors/">errors</a>.<a href="https://pkg.go.dev/errors/#New">New</a>(&#34;values starting with $ can only be set in the sources file&#34;)</pre>
+			
+				
 				<pre>var <span id="ErrSourceExists">ErrSourceExists</span> = <a href="https://pkg.go.dev/errors/">errors</a>.<a href="https://pkg.go.dev/errors/#New">New</a>(&#34;source already exists&#34;)</pre>
 			
 				
@@ -550,6 +565,9 @@ existing callers keep a single process-wide fallback cache without having to
 thread a Resolver through.
 
 				<pre>var <span id="defaultResolver">defaultResolver</span> = <a href="#NewResolver">NewResolver</a>()</pre>
+			
+				
+				<pre>var <span id="lineBreaks">lineBreaks</span> = <a href="https://pkg.go.dev/strings/">strings</a>.<a href="https://pkg.go.dev/strings/#NewReplacer">NewReplacer</a>(&#34;\r&#34;, &#34;&#34;, &#34;\n&#34;, &#34;&#34;)</pre>
 			
 				
 				<pre>var <span id="logger">logger</span> <a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/log/">log</a>.<a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/log/#Logger">Logger</a> = <a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/log/">log</a>.<a href="/devel/godoc/pkg/github.com/cybertec-postgresql/pgwatch/v6/internal/log/#FallbackLogger">FallbackLogger</a></pre>
@@ -587,6 +605,34 @@ If rawURL cannot be parsed or has no password, it is returned unchanged.
 			</h2>
 			<pre>func VersionToInt(version <a href="https://pkg.go.dev/builtin/#string">string</a>) (v <a href="https://pkg.go.dev/builtin/#int">int</a>)</pre>
 			
+			
+			
+
+		
+			
+			
+			<h2 id="envRefFields">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L169">envRefFields</a>
+				<a class="permalink" href="#envRefFields">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func envRefFields(md *<a href="#Source">Source</a>) []*<a href="https://pkg.go.dev/builtin/#string">string</a></pre>
+			<p>envRefFields lists the fields subject to env var expansion
+
+			
+			
+
+		
+			
+			
+			<h2 id="expandsTo">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L177">expandsTo</a>
+				<a class="permalink" href="#expandsTo">&#xb6;</a>
+				
+				
+			</h2>
+			<pre>func expandsTo(ref, value <a href="https://pkg.go.dev/builtin/#string">string</a>) <a href="https://pkg.go.dev/builtin/#bool">bool</a></pre>
+			<p>expandsTo ignores line breaks, the web UI&apos;s text inputs strip them
+
 			
 			
 
@@ -1394,7 +1440,7 @@ Connect must be called before Scrape.
 				
 			
 				
-				<h3 id="NewYAMLSourcesReaderWriter">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L17">NewYAMLSourcesReaderWriter</a>
+				<h3 id="NewYAMLSourcesReaderWriter">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L18">NewYAMLSourcesReaderWriter</a>
 					<a class="permalink" href="#NewYAMLSourcesReaderWriter">&#xb6;</a>
 					
 					
@@ -1605,6 +1651,30 @@ those additional metrics, it is ok to specify the connection details as a regula
 			
 			
 
+			
+				
+				<h3 id="connStrRef">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L182">connStrRef</a>
+					<a class="permalink" href="#connStrRef">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func connStrRef(dbs <a href="#Sources">Sources</a>, connStr <a href="https://pkg.go.dev/builtin/#string">string</a>) <a href="#Source">Source</a></pre>
+				<p>connStrRef finds the stored reference behind connStr, so copies of a source don&apos;t persist its secret
+
+				
+				
+			
+				
+				<h3 id="keepEnvRefs">func <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L192">keepEnvRefs</a>
+					<a class="permalink" href="#keepEnvRefs">&#xb6;</a>
+					
+					
+				</h3>
+				<pre>func keepEnvRefs(stored, md <a href="#Source">Source</a>) (<a href="#Source">Source</a>, <a href="https://pkg.go.dev/builtin/#error">error</a>)</pre>
+				<p>keepEnvRefs restores the env var references of the stored source in md and rejects new ones
+
+				
+				
 			
 
 			
@@ -1970,7 +2040,7 @@ It delegates to the package-wide defaultResolver.
 		
 			
 			
-			<h2 id="fileSourcesReaderWriter">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L24">fileSourcesReaderWriter</a>
+			<h2 id="fileSourcesReaderWriter">type <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L27">fileSourcesReaderWriter</a>
 				<a class="permalink" href="#fileSourcesReaderWriter">&#xb6;</a>
 				
 				
@@ -1995,7 +2065,7 @@ It delegates to the package-wide defaultResolver.
 
 			
 				
-				<h3 id="fileSourcesReaderWriter.CreateSource">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L62">CreateSource</a>
+				<h3 id="fileSourcesReaderWriter.CreateSource">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L70">CreateSource</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.CreateSource">&#xb6;</a>
 					
 					
@@ -2008,7 +2078,7 @@ It delegates to the package-wide defaultResolver.
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.DeleteSource">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L80">DeleteSource</a>
+				<h3 id="fileSourcesReaderWriter.DeleteSource">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L91">DeleteSource</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.DeleteSource">&#xb6;</a>
 					
 					
@@ -2021,7 +2091,7 @@ It delegates to the package-wide defaultResolver.
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.GetSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L92">GetSources</a>
+				<h3 id="fileSourcesReaderWriter.GetSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L103">GetSources</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.GetSources">&#xb6;</a>
 					
 					
@@ -2034,7 +2104,7 @@ It delegates to the package-wide defaultResolver.
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.UpdateSource">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L44">UpdateSource</a>
+				<h3 id="fileSourcesReaderWriter.UpdateSource">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L47">UpdateSource</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.UpdateSource">&#xb6;</a>
 					
 					
@@ -2047,7 +2117,7 @@ It delegates to the package-wide defaultResolver.
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.WriteSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L31">WriteSources</a>
+				<h3 id="fileSourcesReaderWriter.WriteSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L34">WriteSources</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.WriteSources">&#xb6;</a>
 					
 					
@@ -2060,7 +2130,7 @@ It delegates to the package-wide defaultResolver.
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.expandEnvVars">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L145">expandEnvVars</a>
+				<h3 id="fileSourcesReaderWriter.expandEnvVars">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L206">expandEnvVars</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.expandEnvVars">&#xb6;</a>
 					
 					
@@ -2072,33 +2142,34 @@ It delegates to the package-wide defaultResolver.
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.getSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L99">getSources</a>
+				<h3 id="fileSourcesReaderWriter.getSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L111">getSources</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.getSources">&#xb6;</a>
 					
 					
 				</h3>
-				<pre>func (fcr *fileSourcesReaderWriter) getSources() (dbs <a href="#Sources">Sources</a>, err <a href="https://pkg.go.dev/builtin/#error">error</a>)</pre>
-				<p>getSources reads sources from file without locking (internal use only)
+				<pre>func (fcr *fileSourcesReaderWriter) getSources(expand <a href="https://pkg.go.dev/builtin/#bool">bool</a>) (dbs <a href="#Sources">Sources</a>, err <a href="https://pkg.go.dev/builtin/#error">error</a>)</pre>
+				<p>getSources reads sources from file without locking (internal use only);
+writers pass expand=false to keep env var references in the file
 
 				
 				
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.loadSourcesFromFile">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L130">loadSourcesFromFile</a>
+				<h3 id="fileSourcesReaderWriter.loadSourcesFromFile">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L150">loadSourcesFromFile</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.loadSourcesFromFile">&#xb6;</a>
 					
 					
 				</h3>
-				<pre>func (fcr *fileSourcesReaderWriter) loadSourcesFromFile(configFilePath <a href="https://pkg.go.dev/builtin/#string">string</a>) (dbs <a href="#Sources">Sources</a>, err <a href="https://pkg.go.dev/builtin/#error">error</a>)</pre>
-				<p>loadSourcesFromFile reads sources from a single YAML file, expands environment variables, and returns them
+				<pre>func (fcr *fileSourcesReaderWriter) loadSourcesFromFile(configFilePath <a href="https://pkg.go.dev/builtin/#string">string</a>, expand <a href="https://pkg.go.dev/builtin/#bool">bool</a>) (dbs <a href="#Sources">Sources</a>, err <a href="https://pkg.go.dev/builtin/#error">error</a>)</pre>
+				<p>loadSourcesFromFile reads sources from a single YAML file, optionally expands environment variables, and returns them
 
 				
 				
 				
 			
 				
-				<h3 id="fileSourcesReaderWriter.writeSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L38">writeSources</a>
+				<h3 id="fileSourcesReaderWriter.writeSources">func (*fileSourcesReaderWriter) <a href="/devel/godoc/src/github.com/cybertec-postgresql/pgwatch/v6/internal/sources/yaml.go.html#L41">writeSources</a>
 					<a class="permalink" href="#fileSourcesReaderWriter.writeSources">&#xb6;</a>
 					
 					
@@ -2193,7 +2264,7 @@ It is populated once by ParseConfig and reused by Connect and Ping.
 
 
 <div id="footer">
-Build version go1.26.11.<br>
+Build version go1.26.12.<br>
 </div>
 
 </div><!-- .container -->
