@@ -37,6 +37,7 @@ type Reaper interface {
 
 type Readier interface {
 	Ready() bool
+	LastGather() time.Time
 }
 
 type ReadierReaper interface {
@@ -47,7 +48,10 @@ type ReadierReaper interface {
 // reaper is the struct that responsible for fetching metrics measurements from the sources and storing them to the sinks
 type reaper struct {
 	*cmdopts.Options
-	ready            atomic.Bool
+	ready atomic.Bool
+	// lastGather holds the Unix-nanosecond timestamp of the last measurement
+	// successfully stored to a sink across all sources. Zero means none yet.
+	lastGather       atomic.Int64
 	measurementCh    chan metrics.MeasurementEnvelope
 	measurementCache *InstanceMetricCache
 	logger           log.Logger
@@ -83,6 +87,17 @@ func newReaper(ctx context.Context, opts *cmdopts.Options) (r *reaper) {
 // Ready() returns true if the service is healthy and operating correctly
 func (r *reaper) Ready() bool {
 	return r.ready.Load()
+}
+
+// LastGather returns the time a measurement was last successfully stored to a
+// sink across all sources. The zero value means no measurement has been stored
+// yet (startup still in progress).
+func (r *reaper) LastGather() time.Time {
+	ns := r.lastGather.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
 }
 
 func (r *reaper) PrintMemStats() {
@@ -429,7 +444,11 @@ func (r *reaper) WriteMeasurements(ctx context.Context) {
 		case msg := <-r.measurementCh:
 			if err = r.SinksWriter.Write(msg); err != nil {
 				r.logger.Error(err)
+				continue
 			}
+			// Record that collection is still happening fleet-wide so a
+			// configured readiness staleness check can detect a silent gatherer.
+			r.lastGather.Store(time.Now().UnixNano())
 		}
 	}
 }

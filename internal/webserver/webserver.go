@@ -34,6 +34,9 @@ func init() {
 
 type Readier interface {
 	Ready() bool
+	// LastGather reports when a measurement was last stored to a sink. The zero
+	// value means no measurement has been stored yet (startup in progress).
+	LastGather() time.Time
 }
 
 type WebUIServer struct {
@@ -191,13 +194,23 @@ func (s *WebUIServer) handleLiveness(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *WebUIServer) handleReadiness(w http.ResponseWriter, _ *http.Request) {
-	if s.readyChecker.Ready() {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status": "ok"}`))
+	if !s.readyChecker.Ready() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"status": "busy"}`))
 		return
 	}
-	w.WriteHeader(http.StatusServiceUnavailable)
-	_, _ = w.Write([]byte(`{"status": "busy"}`))
+	// Optional staleness check: when WebReadinessMaxGatherAge is set, report not
+	// ready if collection has gone silent while the process stays alive. A zero
+	// last-gather time means startup is still in progress, so it is not stale.
+	if maxAge := s.WebReadinessMaxGatherAge; maxAge > 0 {
+		if last := s.readyChecker.LastGather(); !last.IsZero() && time.Since(last) > maxAge {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status": "stale"}`))
+			return
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"status": "ok"}`))
 }
 
 func (s *WebUIServer) handleTestConnect(w http.ResponseWriter, r *http.Request) {
