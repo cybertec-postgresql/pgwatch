@@ -830,8 +830,7 @@ func isUndefinedTable(err error) bool {
 }
 
 // LastMeasurement returns the epoch_ns of the newest measurement stored for
-// the pair. The scan is bounded by the configured retention interval so it
-// cannot degrade into a full scan of every partition.
+// the pair. The scan is bounded by the configured retention interval, if any.
 func (pgw *PostgresWriter) LastMeasurement(ctx context.Context, sourceName, metricName string) (int64, error) {
 	if !pgw.CanFeedback(sourceName, metricName) {
 		return 0, ErrFeedbackUnsupported
@@ -843,11 +842,16 @@ func (pgw *PostgresWriter) LastMeasurement(ctx context.Context, sourceName, metr
 	defer cancel()
 
 	l := log.GetLogger(pgw.ctx).WithField("source", sourceName).WithField("metric", metricName)
-	sql := `SELECT time FROM public.` + pgx.Identifier{metricName}.Sanitize() +
-		` WHERE dbname = $1 AND time > now() - $2::interval ORDER BY time DESC LIMIT 1`
+	sql := `SELECT time FROM public.` + pgx.Identifier{metricName}.Sanitize() + ` WHERE dbname = $1`
+	args := []any{sourceName}
+	if pgw.retentionInterval > 0 { // --retention=0 keeps everything, so there is no bound
+		sql += ` AND time > now() - $2::interval`
+		args = append(args, pgw.opts.RetentionInterval)
+	}
+	sql += ` ORDER BY time DESC LIMIT 1`
 
 	var ts time.Time
-	switch err := pgw.sinkDb.QueryRow(ctx, sql, sourceName, pgw.opts.RetentionInterval).Scan(&ts); {
+	switch err := pgw.sinkDb.QueryRow(ctx, sql, args...).Scan(&ts); {
 	case errors.Is(err, pgx.ErrNoRows):
 		l.Info("no measurements stored for feedback query")
 		return 0, ErrNoFeedbackData
