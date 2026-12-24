@@ -93,6 +93,16 @@ func TestPostgresFeedbackIntegration(t *testing.T) {
 		assert.Equal(t, newer.UnixNano(), epoch)
 	})
 
+	t.Run("zero retention still finds the newest epoch", func(t *testing.T) {
+		opts, retention := *pgw.opts, pgw.retentionInterval
+		t.Cleanup(func() { *pgw.opts, pgw.retentionInterval = opts, retention })
+		pgw.opts.RetentionInterval, pgw.retentionInterval = "0", 0
+
+		epoch, err := pgw.LastMeasurement(ctx, "epoch-src", feedbackMetric)
+		require.NoError(t, err)
+		assert.Positive(t, epoch)
+	})
+
 	t.Run("scoped to the source", func(t *testing.T) {
 		_, err := pgw.LastMeasurement(ctx, "some-other-source", feedbackMetric)
 		assert.ErrorIs(t, err, ErrNoFeedbackData)

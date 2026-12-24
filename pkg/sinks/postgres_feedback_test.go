@@ -16,7 +16,7 @@ func newFeedbackWriter(t *testing.T, opts *CmdOpts) (*PostgresWriter, pgxmock.Pg
 	conn, err := pgxmock.NewPool()
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, conn.ExpectationsWereMet()) })
-	return &PostgresWriter{ctx: ctx, sinkDb: conn, opts: opts}, conn
+	return &PostgresWriter{ctx: ctx, sinkDb: conn, opts: opts, retentionInterval: 14 * 24 * time.Hour}, conn
 }
 
 func TestPostgresCanFeedback(t *testing.T) {
@@ -106,6 +106,19 @@ func TestPostgresLastMeasurement(t *testing.T) {
 		epoch, err := pgw.LastMeasurement(ctx, "prod-db", "db_stats")
 		assert.ErrorIs(t, err, ErrFeedbackUnsupported)
 		assert.Zero(t, epoch)
+	})
+
+	t.Run("zero retention has no time bound", func(t *testing.T) {
+		pgw, conn := newFeedbackWriter(t, &CmdOpts{RetentionInterval: "0"})
+		pgw.retentionInterval = 0
+		stored := time.Date(2020, 1, 2, 10, 0, 0, 0, time.UTC)
+		conn.ExpectQuery(`SELECT time FROM public."db_stats" WHERE dbname = \$1 ORDER BY`).
+			WithArgs("prod-db").
+			WillReturnRows(pgxmock.NewRows([]string{"time"}).AddRow(stored))
+
+		epoch, err := pgw.LastMeasurement(ctx, "prod-db", "db_stats")
+		require.NoError(t, err)
+		assert.Equal(t, stored.UnixNano(), epoch)
 	})
 
 	t.Run("cancelled context issues no query", func(t *testing.T) {
