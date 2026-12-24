@@ -506,6 +506,9 @@ func (pgw *PostgresWriter) EnsureMetricTimePartsExist(metricPartBounds map[strin
 
 // DeleteOldPartitions is a background task that deletes old partitions from the measurements DB
 func (pgw *PostgresWriter) DeleteOldPartitions() {
+	if pgw.retentionInterval == 0 {
+		return // --retention=0 disables the deletion
+	}
 	l := log.GetLogger(pgw.ctx)
 	var partsDropped int
 	err := pgw.sinkDb.QueryRow(pgw.ctx, `SELECT admin.drop_old_time_partitions(older_than => $1::interval)`,

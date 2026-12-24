@@ -1028,6 +1028,19 @@ func Test_Maintain(t *testing.T) {
 		a.NoError(err)
 		a.Equal(2, partitionsNum)
 
+		keepAll, err := NewPostgresWriter(ctx, connStr, &CmdOpts{
+			PartitionInterval:   "1 hour",
+			RetentionInterval:   "0 days",
+			MaintenanceInterval: "0 days",
+			BatchingDelay:       time.Hour,
+		})
+		r.NoError(err)
+		keepAll.DeleteOldPartitions() // 0 disables the deletion
+
+		err = conn.QueryRow(ctx, "SELECT COUNT(*) FROM pg_partition_tree('test_metric_2');").Scan(&partitionsNum)
+		a.NoError(err)
+		a.Equal(2, partitionsNum)
+
 		pgw.opts.RetentionInterval = "1 hour"
 		pgw.DeleteOldPartitions() // 1 day > 1 hour, should delete the partition
 

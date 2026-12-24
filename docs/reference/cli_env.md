@@ -102,7 +102,7 @@ It reads the configuration from the specified sources and metrics, then begins c
 
 - `--retention=`
 
-    Delete metrics older than this. Must be a valid PostgreSQL interval. (default: 14 days)  
+    Delete metrics older than this; Set to zero to disable. Must be a valid PostgreSQL interval. (default: 14 days)  
     ENV: `$PW_RETENTION`
 
 - `--maintenance-interval=`
