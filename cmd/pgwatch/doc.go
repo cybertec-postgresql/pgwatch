@@ -57,7 +57,7 @@
 //  --partition-interval=                Time range for PostgreSQL sink time partitions. 
 // 										 Must be a valid PostgreSQL interval. 
 // 										 (default: 1 day) [$PW_PARTITION_INTERVAL]
-//	--retention=                         Delete metrics older than this. 
+//	--retention=                         Delete metrics older than this; Set to zero to disable. 
 //	                                     Must be a valid PostgreSQL interval. 
 //	                                     (default: 14 days) [$PW_RETENTION]
 // --maintenance-interval=               Run pgwatch maintenance tasks on sinks with this interval 
