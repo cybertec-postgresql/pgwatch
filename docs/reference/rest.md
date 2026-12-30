@@ -54,7 +54,9 @@ $ curl -X GET http://localhost:8080/readiness
  
 ```
 
-**Response:** `{"status": "ok"}` if service is ready
+**Response:** `{"status": "ok"}` if service is ready, `{"status": "busy"}` with HTTP 503 before the reaper has started.
+
+By default readiness only reflects that the reaper has started. Set `--web-readiness-max-gather-age` (ENV `PW_WEBREADINESSMAXGATHERAGE`) to a non-zero duration to also treat a stalled gatherer as not ready: once the service has started collecting, `/readiness` returns `{"status": "stale"}` with HTTP 503 if no measurement has been stored to any sink within that duration. This catches a process that stays alive and keeps answering but has gone silent. The check stays disabled, and behavior unchanged, while the option is `0` (the default). Point a Kubernetes liveness probe at `/readiness` with this option set if you want the pod restarted automatically when collection stops.
 
 ## API Patterns
 

@@ -9,6 +9,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cybertec-postgresql/pgwatch/v6/internal/metrics"
 	"github.com/sirupsen/logrus"
@@ -159,6 +160,50 @@ func TestServer_handleStaticCacheControl(t *testing.T) {
 			defer resp.Body.Close()
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Equal(t, tt.want, resp.Header.Get("Cache-Control"))
+		})
+	}
+}
+
+type fakeReadier struct {
+	ready bool
+	last  time.Time
+}
+
+func (f fakeReadier) Ready() bool           { return f.ready }
+func (f fakeReadier) LastGather() time.Time { return f.last }
+
+func TestServer_handleReadiness(t *testing.T) {
+	const maxAge = 100 * time.Millisecond
+	now := time.Now()
+	tests := []struct {
+		name     string
+		maxAge   time.Duration
+		ready    bool
+		last     time.Time
+		wantCode int
+		wantBody string
+	}{
+		{"not ready", 0, false, now, http.StatusServiceUnavailable, `{"status": "busy"}`},
+		{"disabled is always ok when ready", 0, true, now.Add(-time.Hour), http.StatusOK, `{"status": "ok"}`},
+		{"enabled and fresh", maxAge, true, now, http.StatusOK, `{"status": "ok"}`},
+		{"enabled and stale", maxAge, true, now.Add(-time.Hour), http.StatusServiceUnavailable, `{"status": "stale"}`},
+		{"enabled before first gather", maxAge, true, time.Time{}, http.StatusOK, `{"status": "ok"}`},
+		{"enabled but not ready", maxAge, false, time.Time{}, http.StatusServiceUnavailable, `{"status": "busy"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := &WebUIServer{
+				Logger:       logrus.StandardLogger(),
+				readyChecker: fakeReadier{ready: tt.ready, last: tt.last},
+			}
+			ts.WebReadinessMaxGatherAge = tt.maxAge
+			w := httptest.NewRecorder()
+			ts.handleReadiness(w, httptest.NewRequest(http.MethodGet, "/readiness", nil))
+			resp := w.Result()
+			defer resp.Body.Close()
+			assert.Equal(t, tt.wantCode, resp.StatusCode)
+			body, _ := io.ReadAll(resp.Body)
+			assert.Equal(t, tt.wantBody, string(body))
 		})
 	}
 }
