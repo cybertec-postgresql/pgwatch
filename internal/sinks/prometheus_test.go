@@ -409,6 +409,75 @@ func TestPrometheusWriter_PromSourcedEnvelope(t *testing.T) {
 		dataMetrics := collectDataMetrics(t, ch, "pg_connections")
 		assert.Len(t, dataMetrics, 1, "duplicate (metric_name, label_set) pair should be emitted only once")
 	})
+
+	// #1674: each Prometheus sample has its own timestamp, regardless of row order.
+	sample := func(datname string, age time.Duration) metrics.Measurement {
+		return metrics.Measurement{
+			"tag_datname":           datname,
+			metricName:              float64(42),
+			metrics.EpochColumnName: epochNs - age.Nanoseconds(),
+		}
+	}
+	checkSamples := func(t *testing.T, rows metrics.Measurements, want []string) {
+		t.Helper()
+		promw := newTestPrometheusWriter(namespace)
+		env := newEnv()
+		env.Data = rows
+		require.NoError(t, promw.Write(env))
+
+		ch := make(chan prometheus.Metric, 100)
+		promw.Collect(ch)
+		close(ch)
+
+		dataMetrics := collectDataMetrics(t, ch, metricName)
+		if len(want) == 0 {
+			assert.Empty(t, dataMetrics)
+			assert.NotContains(t, promw.Cache[env.DBName], metricName)
+			return
+		}
+
+		var datnames []string
+		for _, m := range dataMetrics {
+			var dtoMetric dto.Metric
+			require.NoError(t, m.Write(&dtoMetric))
+			for _, lp := range dtoMetric.GetLabel() {
+				if lp.GetName() == "datname" {
+					datnames = append(datnames, lp.GetValue())
+				}
+			}
+		}
+		assert.ElementsMatch(t, want, datnames)
+	}
+
+	t.Run("stale first sample does not discard fresh samples", func(t *testing.T) {
+		checkSamples(t, metrics.Measurements{
+			sample("db1", promCacheTTL+time.Minute),
+			sample("db2", 2*time.Minute),
+			sample("db3", time.Minute),
+		}, []string{"db2", "db3"})
+	})
+
+	t.Run("fresh first sample does not keep stale samples", func(t *testing.T) {
+		checkSamples(t, metrics.Measurements{
+			sample("db2", 2*time.Minute),
+			sample("db1", promCacheTTL+time.Minute),
+			sample("db3", time.Minute),
+		}, []string{"db2", "db3"})
+	})
+
+	t.Run("all fresh samples are exported", func(t *testing.T) {
+		checkSamples(t, metrics.Measurements{
+			sample("db2", 2*time.Minute),
+			sample("db3", time.Minute),
+		}, []string{"db2", "db3"})
+	})
+
+	t.Run("all stale samples purge the cache entry", func(t *testing.T) {
+		checkSamples(t, metrics.Measurements{
+			sample("db1", promCacheTTL+time.Minute),
+			sample("db2", 2*promCacheTTL),
+		}, nil)
+	})
 }
 
 // covers #1649: HELP/TYPE kept and consistent across sources, clashes with

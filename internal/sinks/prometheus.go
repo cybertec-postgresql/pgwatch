@@ -309,10 +309,10 @@ func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope,
 	gauges := promw.gauges[msg.MetricName]
 	promw.RUnlock()
 
-	// baseEpochTime is used for staleness check and as the per-row timestamp
-	// for non-prom sources (all rows in one envelope share the same instant).
+	// Database rows share one timestamp. Prometheus rows are checked individually.
 	baseEpochTime := time.Unix(0, msg.Data.GetEpoch())
-	if baseEpochTime.Before(time.Now().Add(-promCacheTTL)) {
+	cutoff := time.Now().Add(-promCacheTTL)
+	if !isPromSource && baseEpochTime.Before(cutoff) {
 		promw.logger.Debugf("Dropping metric %s:%s cache set due to staleness (>%v)...", msg.DBName, msg.MetricName, promCacheTTL)
 		promw.PurgeCacheEntry(msg.DBName, msg.MetricName)
 		return
@@ -331,7 +331,19 @@ func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope,
 	descs := make(map[descKey]*prometheus.Desc)
 	fqNamePrefix := promw.Namespace + "_" + msg.MetricName + "_"
 
+	hasFreshSample := false
 	for _, measurement := range msg.Data {
+		rowEpochTime := baseEpochTime
+		if isPromSource {
+			if ns, ok := measurement[metrics.EpochColumnName].(int64); ok && ns != 0 {
+				rowEpochTime = time.Unix(0, ns)
+			}
+			if rowEpochTime.Before(cutoff) {
+				continue
+			}
+			hasFreshSample = true
+		}
+
 		var labels map[string]string
 		if msg.CustomTags != nil {
 			labels = maps.Clone(msg.CustomTags)
@@ -341,15 +353,8 @@ func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope,
 		labels["dbname"] = msg.DBName
 		fields := make(map[string]float64)
 
-		// Prom-sourced measurements each carry their own timestamp.
-		rowEpochTime := baseEpochTime
 		for k, v := range measurement {
 			if k == metrics.EpochColumnName {
-				if isPromSource {
-					if ns, ok := v.(int64); ok && ns != 0 {
-						rowEpochTime = time.Unix(0, ns)
-					}
-				}
 				continue
 			}
 			if v == nil || v == "" {
@@ -455,6 +460,9 @@ func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope,
 			ch <- prometheus.NewMetricWithTimestamp(rowEpochTime, m)
 			written++
 		}
+	}
+	if isPromSource && !hasFreshSample {
+		promw.PurgeCacheEntry(msg.DBName, msg.MetricName)
 	}
 	return
 }
