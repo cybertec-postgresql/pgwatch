@@ -39,7 +39,7 @@ export const PresetFormDialog = () => {
     if (isSuccess) {
       handleClose();
     }
-  }, [isSuccess]); // eslint-disable-line
+  }, [isSuccess]);
 
   const submitTitle = useMemo(
     () => data ? "Update preset" : "Add preset",

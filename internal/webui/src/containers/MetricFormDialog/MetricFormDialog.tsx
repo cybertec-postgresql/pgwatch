@@ -44,7 +44,7 @@ export const MetricFormDialog = () => {
     if (isSuccess) {
       handleClose();
     }
-  }, [isSuccess]); // eslint-disable-line
+  }, [isSuccess]);
 
   const onSubmit: SubmitHandler<MetricFormValues> = (values) => {
     try {

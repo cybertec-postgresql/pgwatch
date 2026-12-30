@@ -137,17 +137,12 @@ tasks:
       - yarn install --network-timeout 100000
       - yarn start
 
-  ui:lint:
-    desc: ESLint the WebUI
+  ui:typecheck:
+    desc: Type-check the WebUI
     dir: internal/webui
     cmds:
-      - yarn lint:ts
-
-  ui:lint:fix:
-    desc: ESLint the WebUI with auto-fix
-    dir: internal/webui
-    cmds:
-      - yarn lint:fix
+      - yarn install --network-timeout 100000
+      - yarn typecheck
 
   # -------------------- Docker Compose dev stack (dir: docker) --------------------
 

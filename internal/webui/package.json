@@ -7,11 +7,9 @@
   "main": "index.js",
   "scripts": {
     "build": "vite build",
-    "lint:fix": "eslint src --fix",
-    "lint:quick": "yarn lint:ts --cache",
-    "lint:ts": "eslint src",
     "preview": "vite preview",
-    "start": "vite"
+    "start": "vite",
+    "typecheck": "tsc --noEmit"
   },
   "browserslist": {
     "production": [
@@ -27,8 +25,6 @@
   },
   "resolutions": {
     "axios": "^1.23.0",
-    "brace-expansion": "^5.1.6",
-    "minimatch": "^11.0.31",
     "cookie": "^0.7.2",
     "postcss": "^8.5.35",
     "yaml": "^2.9.1",
@@ -56,28 +52,18 @@
     "react-syntax-highlighter": "^16.1.2",
     "react-use-websocket": "^4.13.0",
     "tss-react": "^4.9.21",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "yaml": "^2.9.1",
     "yup": "^1.7.1"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/react-syntax-highlighter": "^15.5.13",
-    "@typescript-eslint/eslint-plugin": "^8.79.0",
-    "@typescript-eslint/parser": "^8.79.0",
     "@vitejs/plugin-react": "^6.4.0",
     "cross-env": "^10.1.0",
-    "eslint": "^9.39.5",
-    "eslint-config-prettier": "^10.2.0",
-    "eslint-plugin-import": "^2.32.0",
-    "eslint-plugin-prettier": "^5.5.7",
-    "eslint-plugin-react": "^7.37.5",
-    "eslint-plugin-react-hooks": "^7.1.1",
     "prettier": "^3.10.3",
-    "typescript-eslint": "^8.79.0",
     "vite": "^8.4.6",
     "vite-plugin-svgr": "^5.2.0"
   },

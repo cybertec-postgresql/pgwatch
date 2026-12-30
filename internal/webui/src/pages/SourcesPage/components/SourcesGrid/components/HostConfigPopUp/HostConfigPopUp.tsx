@@ -30,7 +30,7 @@ export const HostConfigPopUp = ({ source }: Props) => {
     if (isSuccess) {
       handleClose();
     }
-  }, [isSuccess]); // eslint-disable-line
+  }, [isSuccess]);
 
   const handleOpen = () => setDialogOpen(true);
 
