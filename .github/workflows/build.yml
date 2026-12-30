@@ -82,6 +82,7 @@ jobs:
       run: |
         cd internal/webui
         yarn install --network-timeout 100000
+        yarn typecheck
         yarn build
 
     - name: Go Build

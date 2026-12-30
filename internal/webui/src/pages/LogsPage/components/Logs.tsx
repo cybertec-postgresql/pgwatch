@@ -33,7 +33,7 @@ export const Logs = () => {
         callAlert("error", "Connection uninstantiated");
         break;
     }
-  }, [readyState]); // eslint-disable-line
+  }, [readyState]);
 
   return (
     <div className={pageClasses.page}>

@@ -36,7 +36,7 @@ export const SourceFormDialog = () => {
     if (addSource.isSuccess || editSource.isSuccess) {
       handleClose();
     }
-  }, [addSource.isSuccess, editSource.isSuccess]); // eslint-disable-line
+  }, [addSource.isSuccess, editSource.isSuccess]);
 
   const submitTitle = useMemo(() => {
     if (action === SourceFormActions.Edit) {
