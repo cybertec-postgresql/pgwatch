@@ -210,7 +210,7 @@ func (pgw *PostgresWriter) ReadMetricSchemaType() (err error) {
 func (pgw *PostgresWriter) SyncMetric(sourceName, metricName string, op SyncOp) error {
 	pgw.mu.Lock()
 	defer pgw.mu.Unlock()
-	if op == AddOp {
+	if op == AddOp && metricName > "" {
 		return errors.Join(
 			pgw.AddDBUniqueMetricToListingTable(sourceName, metricName),
 			pgw.EnsureMetricDummy(metricName), // ensure that there is at least an empty top-level table not to get ugly Grafana notifications

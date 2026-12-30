@@ -1113,6 +1113,52 @@ func newSweepReaper(ctx context.Context, sink sinks.Writer, srcs ...sources.Sour
 	return r
 }
 
+type syncOrderWriter struct {
+	mu     sync.Mutex
+	events []string
+	ch     chan struct{}
+}
+
+func (w *syncOrderWriter) SyncMetric(source, metric string, op sinks.SyncOp) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.events = append(w.events, fmt.Sprintf("sync %s %s %q", op, source, metric))
+	return nil
+}
+
+func (w *syncOrderWriter) Write(env metrics.MeasurementEnvelope) error {
+	w.mu.Lock()
+	w.events = append(w.events, fmt.Sprintf("write %s %s", env.DBName, env.MetricName))
+	w.mu.Unlock()
+	w.ch <- struct{}{}
+	return nil
+}
+
+// every configured source is reported to the sinks before anything is written
+// for it, so a sink that ignores removed sources accepts it again once re-added
+func TestReaper_SweepReportsSourceBeforeWrites(t *testing.T) {
+	ctx := log.WithLogger(t.Context(), log.NewNoopLogger())
+	sink := &syncOrderWriter{ch: make(chan struct{}, 1)}
+	r := newSweepReaper(ctx, sink, &fakeSourceConn{
+		src:     sources.Source{Name: "s1"},
+		connect: func(context.Context) error { return errors.New("connect failed") },
+	})
+	reapCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go r.Reap(reapCtx)
+
+	select {
+	case <-sink.ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the instance_up write")
+	}
+	cancel()
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	assert.Equal(t, []string{`sync AddOp s1 ""`, "write s1 instance_up"}, sink.events)
+}
+
 // TestReaper_SweepSourceIsolation verifies that one stalled source cannot
 // delay the processing of the sources behind it in the list.
 func TestReaper_SweepSourceIsolation(t *testing.T) {

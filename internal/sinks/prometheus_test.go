@@ -20,10 +20,11 @@ import (
 
 func newTestPrometheusWriter(namespace string) *PrometheusWriter {
 	return &PrometheusWriter{
-		ctx:       testutil.TestContext,
-		logger:    log.GetLogger(testutil.TestContext),
-		Namespace: namespace,
-		Cache:     make(PromMetricCache),
+		ctx:            testutil.TestContext,
+		logger:         log.GetLogger(testutil.TestContext),
+		Namespace:      namespace,
+		Cache:          make(PromMetricCache),
+		removedSources: make(map[string]struct{}),
 		lastScrapeErrors: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: namespace,
 			Name:      "test_last_scrape_errors",
@@ -499,11 +500,53 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 		assert.Empty(t, promw.Cache["other-pgwatch"])
 	})
 
-	t.Run("removed source warns again", func(t *testing.T) { // mutates promw, keep last
+	t.Run("re-added source warns again", func(t *testing.T) { // mutates promw, keep last
 		require.NoError(t, promw.SyncMetric("exporter-a", "", DeleteOp))
+		require.NoError(t, promw.Write(promEnv("exporter-a", "go_goroutines", "Number of goroutines.", "gauge", 12)))
+		assert.Equal(t, 2, strings.Count(logOut.String(), clashWarning), "late write of a removed source is ignored")
+		require.NoError(t, promw.SyncMetric("exporter-a", "", AddOp))
 		require.NoError(t, promw.Write(promEnv("exporter-a", "go_goroutines", "Number of goroutines.", "gauge", 12)))
 		assert.Equal(t, 3, strings.Count(logOut.String(), clashWarning))
 	})
+}
+
+// envelopes that reach the sink after their source was removed (in flight in
+// the reaper or buffered in its channel) must not bring the source back
+func TestPrometheusWriter_RemovedSourceIgnoresLateWrites(t *testing.T) {
+	promw := newTestPrometheusWriter("pgwatch")
+	env := func(db, family string) metrics.MeasurementEnvelope {
+		return metrics.MeasurementEnvelope{
+			DBName:     db,
+			MetricName: family,
+			SourceKind: promSourceKind,
+			Data:       metrics.Measurements{{family: 1.0, metrics.EpochColumnName: time.Now().UnixNano()}},
+		}
+	}
+	cached := func(db string) map[string]metrics.MeasurementEnvelope {
+		promw.RLock()
+		defer promw.RUnlock()
+		return promw.Cache[db]
+	}
+
+	require.NoError(t, promw.Write(env("src", "fam_a")))
+	require.NoError(t, promw.Write(env("src", "fam_b")))
+	require.NoError(t, promw.Write(env("other", "fam_a")))
+
+	require.NoError(t, promw.SyncMetric("src", "fam_b", DeleteOp))
+	require.NoError(t, promw.Write(env("src", "fam_b")))
+	assert.Contains(t, cached("src"), "fam_b", "removing a single metric keeps accepting the source")
+
+	require.NoError(t, promw.SyncMetric("src", "", DeleteOp))
+	require.NoError(t, promw.Write(env("src", "fam_a")))
+	require.NoError(t, promw.Write(env("src", "go_goroutines")))
+	promw.RLock()
+	assert.NotContains(t, promw.Cache, "src", "late writes must not re-add a removed source")
+	promw.RUnlock()
+	assert.Contains(t, cached("other"), "fam_a", "other sources are not affected")
+
+	require.NoError(t, promw.SyncMetric("src", "", AddOp))
+	require.NoError(t, promw.Write(env("src", "fam_a")))
+	assert.Contains(t, cached("src"), "fam_a", "writes are accepted again once the source is re-added")
 }
 
 // TestPrometheusWriter_NonPromSourced_NamespacePrefix covers T043: the pgwatch

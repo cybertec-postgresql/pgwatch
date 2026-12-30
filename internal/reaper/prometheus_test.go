@@ -1,6 +1,7 @@
 package reaper
 
 import (
+	"context"
 	"io"
 	"math"
 	"net/http"
@@ -546,5 +547,36 @@ func TestPromReaper_ScrapeError(t *testing.T) {
 			t.Error("no measurements should be dispatched on repeated scrape errors")
 		default:
 		}
+	})
+}
+
+// a cancelled worker must stop emitting the rest of its scrape, so a removed
+// source does not reach the sinks again after it was deleted from them
+func TestPromReaper_StopsEmittingWhenCancelled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const body = "# TYPE a gauge\na 1\n# TYPE b gauge\nb 2\n# TYPE c gauge\nc 3\n"
+		r := &reaper{measurementCh: make(chan metrics.MeasurementEnvelope, 1)}
+		md := fakePromConn(t, sources.Source{Name: "cancel_test", Kind: sources.SourcePrometheus}, func(*http.Request) (*http.Response, error) {
+			return fakeResponse(body), nil
+		})
+
+		ctx, cancel := context.WithCancel(log.WithLogger(t.Context(), log.NewNoopLogger()))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			NewPromSourceReaper(r, md).Reap(ctx)
+		}()
+
+		synctest.Wait() // first family buffered, second blocks on the full channel
+		require.Len(t, r.measurementCh, 1)
+
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("Reap must return once its context is cancelled")
+		}
+		assert.Len(t, r.measurementCh, 1, "no family may be sent after cancellation")
 	})
 }

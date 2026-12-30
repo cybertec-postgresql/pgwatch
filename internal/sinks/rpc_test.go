@@ -112,6 +112,10 @@ func TestRPCSyncMetric(t *testing.T) {
 	err = rw.SyncMetric("Test-DB", "DB-Metric", sinks.AddOp)
 	a.NoError(err)
 
+	// source-level add is not sent to the receiver
+	err = rw.SyncMetric("Test-DB", "", sinks.AddOp)
+	a.NoError(err)
+
 	// error for invalid Sync requests
 	err = rw.SyncMetric("", "", sinks.InvalidOp)
 	a.ErrorIs(err, status.Error(codes.Unknown, "invalid sync request"))

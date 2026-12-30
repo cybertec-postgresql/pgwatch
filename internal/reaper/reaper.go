@@ -129,6 +129,9 @@ func (r *reaper) Reap(ctx context.Context) {
 				srcL := r.logger.WithField("source", src.Name)
 				srcCtx := log.WithLogger(ctx, srcL)
 
+				if err := r.SinksWriter.SyncMetric(src.Name, "", sinks.AddOp); err != nil {
+					srcL.Error(err)
+				}
 				if err := monitoredSource.Connect(srcCtx, r.Sources); err != nil {
 					r.WriteInstanceDown(src.Name)
 					srcL.Warning("could not init connection, retrying on next iteration:", err)
