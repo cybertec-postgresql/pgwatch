@@ -451,14 +451,59 @@ func TestPrometheusWriter_PromSourceHelpTypeAndClashes(t *testing.T) {
 	require.NoError(t, promw.Write(promEnv("exporter-b", "namedprocess_namegroup_num_procs", "Number of processes.", "gauge", 7)))
 	require.NoError(t, promw.Write(promEnv("exporter-b", "namedprocess_namegroup_cpu_seconds_total", "", "gauge", 3)))
 	require.NoError(t, promw.Write(promEnv("exporter-a", "no_help_metric", "", "", 1)))
-
+	// Prefer explicit metadata over fallback.
+	require.NoError(t, promw.Write(promEnv("a-proxy", "http_requests_total", "", "", 100)))
+	require.NoError(t, promw.Write(promEnv("b-app", "http_requests_total", "Total HTTP requests.", "counter", 200)))
+	require.NoError(t, promw.Write(promEnv("c-app", "http_requests_total", "Total HTTP requests.", "counter", 300)))
+	// Resolve TYPE independently while preserving the first HELP.
+	require.NoError(t, promw.Write(promEnv("a-proxy", "requests_total", "Total requests", "", 100)))
+	require.NoError(t, promw.Write(promEnv("b-app", "requests_total", "", "counter", 200)))
+	require.NoError(t, promw.Write(promEnv("c-app", "requests_total", "Other requests", "gauge", 300)))
+	// Resolve HELP independently while preserving the first concrete TYPE.
+	require.NoError(t, promw.Write(promEnv("a-proxy", "active_connections", "", "gauge", 10)))
+	require.NoError(t, promw.Write(promEnv("b-app", "active_connections", "Active connections", "counter", 20)))
+	require.NoError(t, promw.Write(promEnv("c-app", "active_connections", "Other connections", "counter", 30)))
+	// Ignore stale sources during metadata selection.
+	stale := promEnv("a-proxy", "jobs_total", "Stale jobs", "gauge", 10)
+	stale.Data[0][metrics.EpochColumnName] = time.Now().Add(-2 * promCacheTTL).UnixNano()
+	require.NoError(t, promw.Write(stale))
+	require.NoError(t, promw.Write(promEnv("b-app", "jobs_total", "Total jobs", "counter", 20)))
+	require.NoError(t, promw.Write(promEnv("c-app", "jobs_total", "Other jobs", "gauge", 30)))
 	mfs, err := reg.Gather()
 	require.NoError(t, err, "forwarded families must not conflict with pgwatch's own metrics")
 	families := make(map[string]*dto.MetricFamily, len(mfs))
 	for _, mf := range mfs {
 		families[mf.GetName()] = mf
 	}
+	t.Run("prefer explicit metadata over fallback", func(t *testing.T) {
+		mf := families["http_requests_total"]
 
+		require.NotNil(t, mf)
+		assert.Equal(t, "Total HTTP requests.", mf.GetHelp())
+		assert.Equal(t, dto.MetricType_COUNTER, mf.GetType())
+		assert.Len(t, mf.GetMetric(), 3)
+	})
+	t.Run("later TYPE preserves first HELP", func(t *testing.T) {
+		mf := families["requests_total"]
+		require.NotNil(t, mf)
+		assert.Equal(t, "Total requests", mf.GetHelp())
+		assert.Equal(t, dto.MetricType_COUNTER, mf.GetType())
+		assert.Len(t, mf.GetMetric(), 3)
+	})
+	t.Run("later HELP preserves first concrete TYPE", func(t *testing.T) {
+		mf := families["active_connections"]
+		require.NotNil(t, mf)
+		assert.Equal(t, "Active connections", mf.GetHelp())
+		assert.Equal(t, dto.MetricType_GAUGE, mf.GetType())
+		assert.Len(t, mf.GetMetric(), 3)
+	})
+	t.Run("stale source does not contribute metadata", func(t *testing.T) {
+		mf := families["jobs_total"]
+		require.NotNil(t, mf)
+		assert.Equal(t, "Total jobs", mf.GetHelp())
+		assert.Equal(t, dto.MetricType_COUNTER, mf.GetType())
+		assert.Len(t, mf.GetMetric(), 2)
+	})
 	t.Run("clashing families dropped, pgwatch's own kept", func(t *testing.T) {
 		for _, name := range []string{"go_goroutines", "pgwatch_test_total_scrapes"} {
 			mf := families[name]

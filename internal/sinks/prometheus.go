@@ -239,9 +239,54 @@ func (promw *PrometheusWriter) PurgeCacheEntry(dbUnique, metric string) {
 func (promw *PrometheusWriter) Describe(_ chan<- *prometheus.Desc) {
 }
 
-// Collect implements prometheus.Collector. It reads a snapshot of the metric
-// cache and emits const metrics. Parallel scrapes see the same data until
-// background Write() calls update it
+// resolvePromFamilies independently selects the first non-empty HELP and first
+// concrete TYPE for each fresh family in alphabetical source order.
+func resolvePromFamilies(snapshot PromMetricCache, sortedSources []string, cutoff time.Time) map[string]promDescMeta {
+	families := make(map[string]promDescMeta)
+
+	for _, db := range sortedSources {
+		for _, msg := range snapshot[db] {
+			if msg.SourceKind != promSourceKind || len(msg.Data) == 0 {
+				continue
+			}
+
+			if time.Unix(0, msg.Data.GetEpoch()).Before(cutoff) {
+				continue
+			}
+
+			meta, found := families[msg.MetricName]
+			if !found {
+				meta = promDescMeta{
+					fqName:    msg.MetricName,
+					valueType: prometheus.UntypedValue,
+				}
+			}
+
+			if meta.help == "" && msg.PromHelp != "" {
+				meta.help = msg.PromHelp
+			}
+
+			incomingType := promValueType(msg.PromType)
+			if meta.valueType == prometheus.UntypedValue &&
+				incomingType != prometheus.UntypedValue {
+				meta.valueType = incomingType
+			}
+
+			families[msg.MetricName] = meta
+		}
+	}
+
+	for name, meta := range families {
+		if meta.help == "" {
+			meta.help = name
+			families[name] = meta
+		}
+	}
+
+	return families
+}
+
+// Collect implements prometheus.Collector using a snapshot of the metric cache.
 func (promw *PrometheusWriter) Collect(ch chan<- prometheus.Metric) {
 	promw.totalScrapes.Add(1)
 	ch <- promw.totalScrapes
@@ -260,11 +305,13 @@ func (promw *PrometheusWriter) Collect(ch chan<- prometheus.Metric) {
 
 	var rows int
 	var lastScrapeErrors float64
-
-	promFamilies := make(map[string]promDescMeta)
-
 	t1 := time.Now()
-	for _, db := range slices.Sorted(maps.Keys(snapshot)) {
+
+	sortedSources := slices.Sorted(maps.Keys(snapshot))
+	cutoff := t1.Add(-promCacheTTL)
+	promFamilies := resolvePromFamilies(snapshot, sortedSources, cutoff)
+
+	for _, db := range sortedSources {
 		for _, envelope := range snapshot[db] {
 			written, errors := promw.WritePromMetrics(envelope, ch, promFamilies)
 			lastScrapeErrors += float64(errors)
@@ -295,7 +342,7 @@ func (promw *PrometheusWriter) snapshotCache() PromMetricCache {
 // For prom-sourced envelopes (SourceKind == "prometheus") the original family
 // name is used as the fully-qualified metric name with no pgwatch namespace
 // prefix, and each measurement's own epoch_ns is used as the timestamp.
-// promFamilies (may be nil): the first HELP/TYPE recorded per family wins.
+// Collect supplies preselected metadata in promFamilies. Callers may pass nil.
 // For all other sources the existing namespace+family+field naming and a
 // single envelope-level timestamp are applied.
 func (promw *PrometheusWriter) WritePromMetrics(msg metrics.MeasurementEnvelope, ch chan<- prometheus.Metric, promFamilies map[string]promDescMeta) (written int, errorCount int) {
