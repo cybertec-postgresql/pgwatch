@@ -391,6 +391,27 @@ func TestCSVLogRegex(t *testing.T) {
 	}
 }
 
+func TestCSVLogRegexLocalizedSeverity(t *testing.T) {
+	lp := &LogParser{
+		LogsMatchRegex: regexp.MustCompile(csvLogDefaultRegEx),
+	}
+
+	for lang, severities := range pgSeveritiesLocale {
+		for localized, english := range severities {
+			t.Run(lang+"_"+english, func(t *testing.T) {
+				line := `2023-12-01 10:30:45.123 UTC,"postgres","testdb",12345,"127.0.0.1:54321",session123,1,"SELECT",2023-12-01 10:30:00 UTC,1/234,567,` +
+					localized + `,22012,"division by zero",,,,,,"SELECT 1/0;",,,"psql","client backend",,0`
+				matches := lp.LogsMatchRegex.FindStringSubmatch(line)
+				require.NotEmpty(t, matches, "regex should match the log line")
+
+				severity := lp.regexMatchesToMap(matches)["error_severity"]
+				assert.Equal(t, localized, severity)
+				assert.Equal(t, english, severityToEnglish(lang, severity))
+			})
+		}
+	}
+}
+
 func TestLogParseLocal(t *testing.T) {
 	tempDir := t.TempDir()
 	logFile := filepath.Join(tempDir, "test.csv")
